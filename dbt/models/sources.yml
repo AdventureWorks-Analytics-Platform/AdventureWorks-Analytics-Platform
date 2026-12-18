@@ -1,0 +1,13 @@
+version: 2
+
+sources:
+  - name: bronze
+    schema: bronze
+    tables:
+      - name: sales_order_header
+      - name: sales_order_detail
+      - name: customer
+      - name: sales_territory
+      - name: sales_person
+      - name: product
+      - name: person

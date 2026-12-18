@@ -31,9 +31,7 @@ def database_objects():
         connection.execute_query(
             f"CREATE TABLE bronze.{TARGET} (id INTEGER NOT NULL, value TEXT)"
         )
-        connection.execute_query(
-            f"INSERT INTO bronze.{TARGET} VALUES (1, 'old')"
-        )
+        connection.execute_query(f"INSERT INTO bronze.{TARGET} VALUES (1, 'old')")
         connection.execute_query(
             "DELETE FROM bronze.ingestion_batch_registry WHERE batch_id = %s",
             (BATCH,),
@@ -68,14 +66,10 @@ def test_postgres_publish_swaps_staging_into_bronze_atomically():
         "bronze_staging",
         STAGING,
     )
-    PostgresPublishService().publish(
-        TARGET, STAGING, {"validation_passed": True}
-    )
+    PostgresPublishService().publish(TARGET, STAGING, {"validation_passed": True})
 
     with PostgreSQLConnector() as connection:
-        published = connection.fetch_results(
-            f"SELECT id, value FROM bronze.{TARGET}"
-        )
+        published = connection.fetch_results(f"SELECT id, value FROM bronze.{TARGET}")
         staging = connection.fetch_results(
             "SELECT to_regclass(%s)", (f"bronze_staging.{STAGING}",)
         )

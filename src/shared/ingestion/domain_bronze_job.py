@@ -164,6 +164,7 @@ class DomainBronzeJob:
         mode: str = "full",
         load_date: Optional[datetime] = None,
         resume_load_ids: dict[str, str] | None = None,
+        lease_guard: Callable[[], None] | None = None,
     ) -> Dict[str, Dict]:
         if load_date is None:
             load_date = datetime.now()
@@ -174,6 +175,8 @@ class DomainBronzeJob:
 
         results = {}
         for spec in self.table_specs:
+            if lease_guard is not None:
+                lease_guard()
             resume_load_id = (resume_load_ids or {}).get(spec.target_name)
             table_identity = self._identity_for_resume(resume_load_id)
             resume_after = self._resume_after(resume_load_id)
@@ -300,6 +303,8 @@ class DomainBronzeJob:
                         )
                     )
                     break
+                if lease_guard is not None:
+                    lease_guard()
                 for rejected_record in rejected_records:
                     self.quarantine_service.record(rejected_record)
                 batch_rejected = len(rejected_records)
@@ -393,6 +398,8 @@ class DomainBronzeJob:
                         ):
 
                             def load_operation():
+                                if lease_guard is not None:
+                                    lease_guard()
                                 return self.loader.load_batch_transactionally(
                                     valid_dataframe,
                                     staging_schema,
@@ -411,6 +418,8 @@ class DomainBronzeJob:
                         else:
 
                             def load_operation():
+                                if lease_guard is not None:
+                                    lease_guard()
                                 return self.loader.load(
                                     valid_dataframe,
                                     staging_schema,
@@ -568,9 +577,13 @@ class DomainBronzeJob:
                             staging.name, validation_report
                         )
                         if self.publish_service is not None:
+                            if lease_guard is not None:
+                                lease_guard()
                             self.publish_service.publish(
                                 spec.target_table, staging.name, validation_report
                             )
+                        if lease_guard is not None:
+                            lease_guard()
                         self.staging_manager.publish(spec.target_table, staging.name)
                         self.staging_manager.mark_audit_complete(staging.name)
                         self.audit_service.record_run(

@@ -45,7 +45,9 @@ def test_silver_job_is_injectable_and_preserves_dependency_order():
 def test_default_silver_writer_fails_closed_without_database_write():
     job = SilverTransformationJob()
 
-    with pytest.raises(RuntimeError, match="without a publish_service or custom writer"):
+    with pytest.raises(
+        RuntimeError, match="without a publish_service or custom writer"
+    ):
         job._default_writer(pd.DataFrame({"sample_id": [1]}), "sample_clean")
 
 
@@ -79,7 +81,9 @@ def test_legacy_run_delegates_to_sales_silver_job(monkeypatch):
 def test_missing_person_dependency_fails_closed():
     def fake_reader(source_table, _settings):
         if source_table == "sales_person":
-            return pd.DataFrame({"BusinessEntityID": [1], "TerritoryID": [2], "SalesQuota": [100]})
+            return pd.DataFrame(
+                {"BusinessEntityID": [1], "TerritoryID": [2], "SalesQuota": [100]}
+            )
         if source_table == "person":
             raise FileNotFoundError("bronze.person missing")
         raise AssertionError(f"unexpected source table: {source_table}")
@@ -152,7 +156,14 @@ def test_silver_job_assigns_deterministic_batch_identity_and_record_hashes(monke
     monkeypatch.setattr("pandas.read_sql_query", fake_read_sql_query)
     job = SalesSilverJob(settings=type("Settings", (), {"batch_size": 2500})())
 
-    rows = list(job.read_chunks("sales_order_header", "bronze.sales_order_header", run_id="run-1", load_id="load-1"))
+    rows = list(
+        job.read_chunks(
+            "sales_order_header",
+            "bronze.sales_order_header",
+            run_id="run-1",
+            load_id="load-1",
+        )
+    )
 
     assert rows[0]["run_id"].tolist() == ["run-1", "run-1"]
     assert rows[0]["load_id"].tolist() == ["load-1", "load-1"]
@@ -220,7 +231,8 @@ def test_silver_job_transforms_each_chunk_without_concatenating_bronze(monkeypat
         table_specs=(spec,),
         reader=lambda _source_table, _settings: pd.DataFrame(),
         transformer=lambda _source_table, frame, _person_frame: (
-            transformed_sizes.append(len(frame)) or frame.assign(value=frame["value"] * 2)
+            transformed_sizes.append(len(frame))
+            or frame.assign(value=frame["value"] * 2)
         ),
         writer=lambda frame, target_name: written.append((target_name, frame)),
     )
@@ -328,7 +340,9 @@ def test_silver_job_fails_closed_when_output_schema_has_unexpected_column(monkey
     monkeypatch.setattr(
         job,
         "read_chunks",
-        lambda *_args, **_kwargs: iter([pd.DataFrame({"sample_id": [1], "value": [10]})]),
+        lambda *_args, **_kwargs: iter(
+            [pd.DataFrame({"sample_id": [1], "value": [10]})]
+        ),
     )
 
     result = job.run()[spec.target_table]
@@ -515,7 +529,9 @@ def test_silver_job_retries_transient_staging_write(monkeypatch):
     assert len(attempts) == 2
 
 
-def test_silver_job_reconciliation_advances_checkpoint_after_unknown_commit(monkeypatch):
+def test_silver_job_reconciliation_advances_checkpoint_after_unknown_commit(
+    monkeypatch,
+):
     spec = _sample_spec()
     checkpoint_manager = CheckpointManager()
     advance_attempts = []
@@ -621,7 +637,9 @@ def test_silver_publish_service_is_called_only_after_validation(monkeypatch):
     assert len(published) == 1
     assert published[0][2]["validation_passed"] is True
     assert written == []
-    assert staging_manager.published_staging(spec.target_table) == result["staging_name"]
+    assert (
+        staging_manager.published_staging(spec.target_table) == result["staging_name"]
+    )
 
 
 def test_silver_publish_failure_preserves_previous_published_staging(monkeypatch):
@@ -690,8 +708,12 @@ def test_silver_publish_uses_deduplicated_staging_content_not_raw_batches(monkey
         "read_chunks",
         lambda *_args, **_kwargs: iter(
             [
-                pd.DataFrame({"sample_id": [1], "value": [10], "_load_date": ["2026-09-04"]}),
-                pd.DataFrame({"sample_id": [1], "value": [20], "_load_date": ["2026-09-05"]}),
+                pd.DataFrame(
+                    {"sample_id": [1], "value": [10], "_load_date": ["2026-09-04"]}
+                ),
+                pd.DataFrame(
+                    {"sample_id": [1], "value": [20], "_load_date": ["2026-09-05"]}
+                ),
             ]
         ),
     )
@@ -699,8 +721,12 @@ def test_silver_publish_uses_deduplicated_staging_content_not_raw_batches(monkey
     result = job.run()[spec.target_table]
 
     assert result["status"] == "SUCCESS"
-    assert len(per_batch_calls) == 2  # both raw batches were staged, including the duplicate
-    assert staging_writer.final_content["value"].tolist() == [20]  # but publish sees deduped content
+    assert (
+        len(per_batch_calls) == 2
+    )  # both raw batches were staged, including the duplicate
+    assert staging_writer.final_content["value"].tolist() == [
+        20
+    ]  # but publish sees deduped content
 
 
 class _FakeDedupService:
@@ -720,7 +746,8 @@ class _FakeDedupService:
 
 def test_silver_job_uses_sql_dedup_service_and_skips_in_memory_concat(monkeypatch):
     """When a dedup_service is injected, no transformed chunk is ever accumulated
-    for a global pandas concat/dedup; SQL owns dedup, staging_reader owns validation input."""
+    for a global pandas concat/dedup; SQL owns dedup, staging_reader owns validation input.
+    """
     spec = _sample_spec()
     staging_manager = StagingManager()
     dedup_service = _FakeDedupService()
@@ -752,8 +779,12 @@ def test_silver_job_uses_sql_dedup_service_and_skips_in_memory_concat(monkeypatc
         "read_chunks",
         lambda *_args, **_kwargs: iter(
             [
-                pd.DataFrame({"sample_id": [1], "value": [10], "_load_date": ["2026-09-04"]}),
-                pd.DataFrame({"sample_id": [1], "value": [20], "_load_date": ["2026-09-05"]}),
+                pd.DataFrame(
+                    {"sample_id": [1], "value": [10], "_load_date": ["2026-09-04"]}
+                ),
+                pd.DataFrame(
+                    {"sample_id": [1], "value": [20], "_load_date": ["2026-09-05"]}
+                ),
             ]
         ),
     )
@@ -763,8 +794,12 @@ def test_silver_job_uses_sql_dedup_service_and_skips_in_memory_concat(monkeypatc
     assert result["status"] == "SUCCESS"
     assert len(silver_chunks_seen) == 2  # both chunks were transformed and staged...
     assert dedup_service.count_calls == [(result["staging_name"], spec.primary_key)]
-    assert dedup_service.deduplicate_calls == [(result["staging_name"], spec.primary_key)]
-    assert staging_reader_calls == [result["staging_name"]]  # ...but only read back once for validation
+    assert dedup_service.deduplicate_calls == [
+        (result["staging_name"], spec.primary_key)
+    ]
+    assert staging_reader_calls == [
+        result["staging_name"]
+    ]  # ...but only read back once for validation
     assert result["rows_deduplicated"] == 1
 
 
@@ -808,7 +843,9 @@ def test_silver_job_sql_dedup_fails_closed_on_duplicate_detail_grain(monkeypatch
     assert result["status"] == "FAILED"
     assert result["error_type"] == "SilverValidationError"
     assert "Duplicate detail grain" in result["error_message"]
-    assert dedup_service.deduplicate_calls == []  # dedup never runs once grain check fails
+    assert (
+        dedup_service.deduplicate_calls == []
+    )  # dedup never runs once grain check fails
 
 
 class _FakeSqlValidator:
@@ -816,8 +853,12 @@ class _FakeSqlValidator:
         self.report = report
         self.calls = []
 
-    def validate(self, staging_name, spec, source_count, rejected_count, rejected_threshold):
-        self.calls.append((staging_name, source_count, rejected_count, rejected_threshold))
+    def validate(
+        self, staging_name, spec, source_count, rejected_count, rejected_threshold
+    ):
+        self.calls.append(
+            (staging_name, source_count, rejected_count, rejected_threshold)
+        )
         return dict(self.report)
 
 
@@ -856,7 +897,11 @@ def test_silver_job_full_sql_path_never_reads_staging_into_pandas(monkeypatch):
         job,
         "read_chunks",
         lambda *_args, **_kwargs: iter(
-            [pd.DataFrame({"sample_id": [1], "value": [10], "_load_date": ["2026-09-04"]})]
+            [
+                pd.DataFrame(
+                    {"sample_id": [1], "value": [10], "_load_date": ["2026-09-04"]}
+                )
+            ]
         ),
     )
 
@@ -872,7 +917,9 @@ def test_silver_job_full_sql_path_never_reads_staging_into_pandas(monkeypatch):
 def test_silver_job_sql_validator_requires_publish_service():
     spec = _sample_spec()
     dedup_service = _FakeDedupService()
-    sql_validator = _FakeSqlValidator({"validation_passed": True, "target_count": 0, "issues": []})
+    sql_validator = _FakeSqlValidator(
+        {"validation_passed": True, "target_count": 0, "issues": []}
+    )
 
     job = SilverTransformationJob(
         table_specs=(spec,),

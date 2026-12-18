@@ -1,6 +1,10 @@
-from src.features.Sales_Performance.domain.bronze.bronze_validator import BronzeValidator
+from src.features.Sales_Performance.domain.bronze.bronze_validator import (
+    BronzeValidator,
+)
 from src.features.Sales_Performance.domain.bronze.sales_extractor import SalesExtractor
-from src.features.Sales_Performance.jobs.sales_bronze_ingestion_job import SalesBronzeIngestionJob
+from src.features.Sales_Performance.jobs.sales_bronze_ingestion_job import (
+    SalesBronzeIngestionJob,
+)
 
 
 def test_sales_bronze_ingestion_job_exists():
@@ -16,7 +20,12 @@ def test_bronze_validator_reports_lineage_and_null_checks():
         target_count=10,
         source_table="Sales.SalesOrderHeader",
         bronze_table="bronze.sales_order_header",
-        lineage_columns=["_source_system", "_source_table", "_load_date", "_record_hash"],
+        lineage_columns=[
+            "_source_system",
+            "_source_table",
+            "_load_date",
+            "_record_hash",
+        ],
         critical_columns={"SalesOrderID": 0, "CustomerID": 0},
         null_counts={"SalesOrderID": 0, "CustomerID": 0},
     )

@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     bronze_batch_timeout_seconds: int = Field(default=300, gt=0)
     bronze_table_timeout_seconds: int = Field(default=3600, gt=0)
     bronze_stale_run_timeout_seconds: int = Field(default=7200, gt=0)
+    pipeline_writer_lease_ttl_seconds: int = Field(default=900, gt=0)
+    pipeline_writer_lease_heartbeat_seconds: int = Field(default=60, gt=0)
 
     @model_validator(mode="after")
     def validate_configuration(self):
@@ -58,6 +60,14 @@ class Settings(BaseSettings):
             raise ValueError(
                 "retry_max_delay_seconds must be greater than or equal to "
                 "retry_initial_delay_seconds"
+            )
+        if (
+            self.pipeline_writer_lease_heartbeat_seconds
+            >= self.pipeline_writer_lease_ttl_seconds
+        ):
+            raise ValueError(
+                "pipeline_writer_lease_heartbeat_seconds must be less than "
+                "pipeline_writer_lease_ttl_seconds"
             )
 
         if self.sql_server_auth_mode == "sql":
@@ -98,6 +108,12 @@ class Settings(BaseSettings):
             "bronze_batch_timeout_seconds": self.bronze_batch_timeout_seconds,
             "bronze_table_timeout_seconds": self.bronze_table_timeout_seconds,
             "bronze_stale_run_timeout_seconds": self.bronze_stale_run_timeout_seconds,
+            "pipeline_writer_lease_ttl_seconds": (
+                self.pipeline_writer_lease_ttl_seconds
+            ),
+            "pipeline_writer_lease_heartbeat_seconds": (
+                self.pipeline_writer_lease_heartbeat_seconds
+            ),
         }
 
 

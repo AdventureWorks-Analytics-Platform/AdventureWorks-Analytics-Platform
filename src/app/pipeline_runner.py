@@ -3,11 +3,16 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import logging
 import inspect
+from collections.abc import Callable
 from time import perf_counter
 from typing import Any
 from uuid import uuid4
 
 from src.shared.observability.structured_logging import emit_event
+from src.shared.ingestion.postgres_writer_lease import (
+    PostgresWriterLease,
+    WriterLeaseError,
+)
 
 
 class PipelineRunner:
@@ -24,6 +29,7 @@ class PipelineRunner:
         settings: Any | None = None,
         reporter: Any | None = None,
         clock=perf_counter,
+        writer_lease: PostgresWriterLease | None = None,
     ):
         self.health_service = health_service
         self.bootstrap_job = bootstrap_job
@@ -32,6 +38,11 @@ class PipelineRunner:
         self.settings = settings
         self.reporter = reporter
         self.clock = clock
+        self.writer_lease = (
+            writer_lease
+            if writer_lease is not None
+            else PostgresWriterLease(settings=settings)
+        )
 
     valid_modes = {"full", "incremental"}
     valid_stages = {"full", "bronze", "silver", "gold"}
@@ -42,7 +53,83 @@ class PipelineRunner:
         mode: str = "full",
         stage: str = "full",
         recovery_snapshot: dict[str, object] | None = None,
+        recovery_snapshot_id: str | None = None,
         source_snapshot_id: str | None = None,
+        lease_owner_id: str | None = None,
+    ) -> dict[str, object]:
+        started_at = datetime.now(timezone.utc)
+        started_clock = self.clock()
+        owner_id = str(uuid4()) if lease_owner_id is None else lease_owner_id
+        local_owner = lease_owner_id is None
+        requested_stages = ["bronze", "silver"] if stage == "full" else [stage]
+        if stage == "full" and self.gold_pipeline is not None:
+            requested_stages.append("gold")
+        try:
+            if local_owner:
+                self.writer_lease.acquire(owner_id)
+            else:
+                self.writer_lease.renew(owner_id)
+        except Exception as exc:
+            # Lease conflicts and an unreachable lease store (for example
+            # PostgreSQL down) must both produce a structured FAILED result
+            # instead of crashing the runner before any report is written.
+            return self._result(
+                str(uuid4()),
+                mode,
+                requested_stages,
+                started_at,
+                started_clock,
+                health={"status": "not_checked"},
+                bootstrap=None,
+                pipeline=None,
+                gold=None,
+                failed_stage="lock",
+                status="FAILED",
+                error=str(exc),
+            )
+
+        heartbeat = self.writer_lease.start_heartbeat(owner_id)
+        heartbeat.start()
+        try:
+            heartbeat.assert_owned()
+            result = self._run_pipeline(
+                mode,
+                stage,
+                recovery_snapshot,
+                recovery_snapshot_id,
+                source_snapshot_id,
+                owner_id,
+                heartbeat.assert_owned,
+            )
+            heartbeat.stop()
+            heartbeat.assert_owned()
+        except Exception as run_error:
+            heartbeat.stop()
+            if local_owner:
+                try:
+                    self.writer_lease.release(owner_id)
+                except Exception as release_error:
+                    raise RuntimeError(
+                        f"pipeline failed ({run_error}) and its writer lease "
+                        f"could not be released: {release_error}"
+                    ) from release_error
+            raise
+
+        if local_owner and not self.writer_lease.release(owner_id):
+            raise WriterLeaseError(
+                f"pipeline writer lease for {owner_id!r} disappeared before release"
+            )
+        return result
+
+    def _run_pipeline(
+        self,
+        mode: str,
+        stage: str,
+        recovery_snapshot: dict[str, object] | None,
+        recovery_snapshot_id: str | None,
+        source_snapshot_id: str | None,
+        lease_owner_id: str,
+        lease_guard: Callable[[], None],
     ) -> dict[str, object]:
         logger = logging.getLogger(__name__)
         started_at = datetime.now(timezone.utc)
@@ -75,7 +162,7 @@ class PipelineRunner:
                 status="FAILED",
                 error=f"unsupported mode/stage: mode={mode}, stage={stage}",
             )
-        if stage == "silver" and not recovery_snapshot:
+        if stage == "silver" and not recovery_snapshot and not recovery_snapshot_id:
             return self._result(
                 run_id,
                 mode,
@@ -197,7 +284,14 @@ class PipelineRunner:
                         stage=pipeline_stage,
                     )
             pipeline = self._run_stage(
-                mode, stage, recovery_snapshot, self.bronze_to_silver_pipeline
+                mode,
+                stage,
+                recovery_snapshot,
+                recovery_snapshot_id,
+                lease_owner_id,
+                self.bronze_to_silver_pipeline,
+                run_id,
+                lease_guard,
             )
         if pipeline is not None and pipeline.get("status") not in self.success_statuses:
             return self._result(
@@ -210,7 +304,7 @@ class PipelineRunner:
                 bootstrap=bootstrap,
                 pipeline=pipeline,
                 gold=None,
-                failed_stage="silver" if stage == "full" else stage,
+                failed_stage=self._failed_pipeline_stage(pipeline, stage),
                 status="FAILED",
                 settings=settings_check,
             )
@@ -224,6 +318,7 @@ class PipelineRunner:
                 self.gold_pipeline,
                 source_snapshot_id or run_id,
                 pipeline or {"snapshot_id": source_snapshot_id},
+                lease_guard,
             )
             if gold.get("status") not in self.success_statuses:
                 return self._result(
@@ -266,7 +361,16 @@ class PipelineRunner:
         return "; ".join(failures) or report.get("reason", "readiness check failed")
 
     @staticmethod
-    def _run_stage(mode, stage, recovery_snapshot, pipeline):
+    def _run_stage(
+        mode,
+        stage,
+        recovery_snapshot,
+        recovery_snapshot_id,
+        lease_owner_id,
+        pipeline,
+        pipeline_run_id=None,
+        lease_guard=None,
+    ):
         parameters = inspect.signature(pipeline.run).parameters
         accepts_any = any(
             parameter.kind == inspect.Parameter.VAR_KEYWORD
@@ -277,6 +381,14 @@ class PipelineRunner:
             kwargs["stage"] = stage
         if "recovery_snapshot" in parameters or accepts_any:
             kwargs["recovery_snapshot"] = recovery_snapshot
+        if "recovery_snapshot_id" in parameters or accepts_any:
+            kwargs["recovery_snapshot_id"] = recovery_snapshot_id
+        if "lease_owner_id" in parameters or accepts_any:
+            kwargs["lease_owner_id"] = lease_owner_id
+        if "pipeline_run_id" in parameters or accepts_any:
+            kwargs["pipeline_run_id"] = pipeline_run_id
+        if "lease_guard" in parameters or accepts_any:
+            kwargs["lease_guard"] = lease_guard
         return pipeline.run(**kwargs)
 
     @classmethod
@@ -291,8 +403,32 @@ class PipelineRunner:
             else "SUCCESS"
         )
 
+    @classmethod
+    def _failed_pipeline_stage(cls, pipeline, requested_stage):
+        bronze_gate = pipeline.get("bronze_gate")
+        if isinstance(bronze_gate, dict) and bronze_gate.get("status") != "SUCCESS":
+            return "bronze"
+
+        silver_identity = pipeline.get("silver_identity")
+        if (
+            isinstance(silver_identity, dict)
+            and silver_identity.get("status") != "SUCCESS"
+        ):
+            return "silver"
+
+        silver_result = pipeline.get("silver")
+        if (
+            isinstance(silver_result, dict)
+            and silver_result.get("status") not in cls.success_statuses
+        ):
+            return "silver"
+
+        if requested_stage in {"bronze", "silver"}:
+            return requested_stage
+        return "silver"
+
     @staticmethod
-    def _run_gold(gold_pipeline, pipeline_snapshot_id, pipeline):
+    def _run_gold(gold_pipeline, pipeline_snapshot_id, pipeline, lease_guard=None):
         run = gold_pipeline.run
         parameters = inspect.signature(run).parameters
         kwargs = {}
@@ -307,6 +443,8 @@ class PipelineRunner:
                 "snapshot_id": pipeline.get("snapshot_id"),
                 "silver": pipeline.get("silver", {}),
             }
+        if "lease_guard" in parameters or accepts_any:
+            kwargs["lease_guard"] = lease_guard
         return run(**kwargs) if kwargs else run()
 
     def _result(
@@ -442,23 +580,24 @@ class PipelineRunner:
                 status = "SUCCESS"
             results.append(cls._stage_entry(stage, status, value, failed_stage))
         if isinstance(pipeline, dict):
+            bronze_gate = pipeline.get("bronze_gate")
+            bronze_status = cls._nested_status(pipeline.get("bronze"))
+            if isinstance(bronze_gate, dict) and bronze_gate.get("status") != "SUCCESS":
+                bronze_status = "FAILED"
             results.append(
                 cls._stage_entry(
                     "bronze",
-                    cls._nested_status(pipeline.get("bronze")),
+                    bronze_status,
                     pipeline.get("bronze"),
                     failed_stage,
                 )
             )
+            silver_result = pipeline.get("silver")
             results.append(
                 cls._stage_entry(
                     "silver",
-                    (
-                        cls._nested_status(pipeline.get("silver"))
-                        if pipeline.get("silver") is not None
-                        else pipeline.get("status")
-                    ),
-                    pipeline.get("silver"),
+                    cls._nested_status(silver_result),
+                    silver_result,
                     failed_stage,
                 )
             )

@@ -129,7 +129,9 @@ class _Runner:
 
 def test_app_partial_success_is_degraded_not_ok():
     app = App.__new__(App)
-    app.pipeline_runner = _Runner({"status": "PARTIAL_SUCCESS", "failed_stage": "silver"})
+    app.pipeline_runner = _Runner(
+        {"status": "PARTIAL_SUCCESS", "failed_stage": "silver"}
+    )
 
     result = app.run()
 

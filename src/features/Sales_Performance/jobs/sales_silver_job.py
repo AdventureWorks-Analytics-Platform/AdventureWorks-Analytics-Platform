@@ -991,7 +991,10 @@ class SilverTransformationJob:
         return frames
 
     def run(
-        self, run_id: str | None = None, load_id: str | None = None
+        self,
+        run_id: str | None = None,
+        load_id: str | None = None,
+        lease_guard: Callable[[], None] | None = None,
     ) -> dict[str, dict[str, object]]:
         self._validate_execution_order()
         self._validate_required_dependencies()
@@ -1394,6 +1397,8 @@ class SilverTransformationJob:
                 continue
 
             try:
+                if lease_guard is not None:
+                    lease_guard()
                 self.staging_manager.mark_validated(staging.name, validation_report)
                 if self.publish_service is not None:
                     if (
@@ -1413,6 +1418,8 @@ class SilverTransformationJob:
                 else:
                     self.writer(silver_frame, spec.target_table)
                     published_target = spec.target_name
+                if lease_guard is not None:
+                    lease_guard()
                 self.staging_manager.publish(spec.target_table, staging.name)
             except Exception as exc:
                 self.staging_manager.mark_failed(staging.name)
@@ -1477,6 +1484,8 @@ class SilverTransformationJob:
                 for item in results.values()
             )
             if successful:
+                if lease_guard is not None:
+                    lease_guard()
                 self.publish_service.finalize_snapshot(
                     candidate_schema, resolved_run_id
                 )

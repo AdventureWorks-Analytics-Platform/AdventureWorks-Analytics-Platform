@@ -1,0 +1,5 @@
+selectors:
+  - name: silver
+    definition: "tag:silver"
+  - name: gold
+    definition: "tag:gold"

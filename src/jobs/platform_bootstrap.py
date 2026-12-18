@@ -18,6 +18,10 @@ BOOTSTRAP_OBJECT_INVENTORY = (
     "bronze_staging",
     "silver_staging",
     "bronze.pipeline_run_audit",
+    "bronze.pipeline_snapshot_manifest",
+    "bronze.pipeline_snapshot_target",
+    "bronze.pipeline_writer_lease",
+    "bronze.dbt_candidate_validation",
     "bronze.platform_schema_version",
 )
 
@@ -74,6 +78,10 @@ class PlatformBootstrapJob:
                     ) AS object_exists
                     FROM (VALUES
                         ('pipeline_run_audit', 'table'),
+                        ('pipeline_snapshot_manifest', 'table'),
+                        ('pipeline_snapshot_target', 'table'),
+                        ('pipeline_writer_lease', 'table'),
+                        ('dbt_candidate_validation', 'table'),
                         ('platform_schema_version', 'table')
                     ) AS required(table_name, object_type)
                     """

@@ -141,6 +141,7 @@ class App:
             bootstrap_job=self.bootstrap_job,
             bronze_to_silver_pipeline=self.bronze_to_silver_pipeline,
             gold_pipeline=self.gold_pipeline,
+            settings=self.settings,
         )
         self._running = False
 
@@ -154,6 +155,7 @@ class App:
                 bootstrap_job=self.bootstrap_job,
                 bronze_to_silver_pipeline=self.bronze_to_silver_pipeline,
                 gold_pipeline=getattr(self, "gold_pipeline", None),
+                settings=getattr(self, "settings", None),
             )
         result = runner.run(mode="full")
         return {

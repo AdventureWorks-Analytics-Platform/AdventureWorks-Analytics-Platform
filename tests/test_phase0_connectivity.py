@@ -55,11 +55,13 @@ class TestBronzeIngestion:
     @pytest.mark.sqlserver_integration
     def test_person_person_raw_load(self):
         """Load a source table into bronze and verify lineage metadata."""
-        source_table = 'Person.Person'
+        source_table = "Person.Person"
 
         with PostgreSQLConnector() as pg_conn:
             pg_conn.execute_query("DROP TABLE IF EXISTS bronze.person_person")
-            pg_conn.execute_query("DELETE FROM bronze.load_audit WHERE table_name = 'person_person'")
+            pg_conn.execute_query(
+                "DELETE FROM bronze.load_audit WHERE table_name = 'person_person'"
+            )
 
         with SQLServerConnector() as sql_conn:
             source_count = sql_conn.execute_query(
@@ -68,9 +70,9 @@ class TestBronzeIngestion:
             assert source_count > 0, "No rows returned from Person.Person"
 
         inserted_rows = bronze_ingest_table(source_table)
-        assert inserted_rows == source_count, (
-            "Inserted row count did not match source table row count"
-        )
+        assert (
+            inserted_rows == source_count
+        ), "Inserted row count did not match source table row count"
 
         with PostgreSQLConnector() as pg_conn:
             target_count = pg_conn.fetch_results(
@@ -82,9 +84,13 @@ class TestBronzeIngestion:
                 "ORDER BY ordinal_position"
             )
             column_names = {row[0] for row in columns}
-            assert target_count == source_count, "bronze.person_person row count mismatch"
-            assert '_load_date' in column_names, "Missing lineage column _load_date"
-            assert '_source_system' in column_names, "Missing lineage column _source_system"
+            assert (
+                target_count == source_count
+            ), "bronze.person_person row count mismatch"
+            assert "_load_date" in column_names, "Missing lineage column _load_date"
+            assert (
+                "_source_system" in column_names
+            ), "Missing lineage column _source_system"
 
 
 if __name__ == "__main__":

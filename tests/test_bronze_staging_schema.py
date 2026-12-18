@@ -1,9 +1,15 @@
 import pandas as pd
+import pytest
 
 from src.features.Sales_Performance.domain.bronze.bronze_loader import BronzeLoader
 from src.shared.connectors.postgres_connector import PostgreSQLConnector
 from src.shared.ingestion.postgres_ingestion_schema import ensure_ingestion_schema
 
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.postgres_integration,
+]
 
 TABLE_NAME = "w4_staging_schema_test"
 

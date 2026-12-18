@@ -30,14 +30,24 @@ def test_table_spec_is_immutable_and_exposes_qualified_names():
 def test_table_spec_rejects_unsafe_or_incomplete_metadata():
     with pytest.raises(ValueError, match="Invalid identifier"):
         TableSpec(
-            "Sales", "SalesOrderHeader;DROP", "bronze", "sales_order_header",
-            "SalesOrderID", ("SalesOrderID",), "SalesOrderID",
+            "Sales",
+            "SalesOrderHeader;DROP",
+            "bronze",
+            "sales_order_header",
+            "SalesOrderID",
+            ("SalesOrderID",),
+            "SalesOrderID",
         )
 
     with pytest.raises(ValueError, match="primary_key"):
         TableSpec(
-            "Sales", "SalesOrderHeader", "bronze", "sales_order_header",
-            "SalesOrderID", ("CustomerID",), "CustomerID",
+            "Sales",
+            "SalesOrderHeader",
+            "bronze",
+            "sales_order_header",
+            "SalesOrderID",
+            ("CustomerID",),
+            "CustomerID",
         )
 
 

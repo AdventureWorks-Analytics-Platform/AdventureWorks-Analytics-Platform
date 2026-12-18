@@ -13,6 +13,8 @@ class ErrorClass(str):
 
 
 def classify_error(error: BaseException) -> str:
+    if getattr(error, "retryable", True) is False:
+        return ErrorClass.DETERMINISTIC
     if isinstance(error, (TimeoutError, ConnectionError)):
         return ErrorClass.TRANSIENT
 

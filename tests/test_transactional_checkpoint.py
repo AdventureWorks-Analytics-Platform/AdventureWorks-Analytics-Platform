@@ -6,6 +6,11 @@ from src.shared.connectors.postgres_connector import PostgreSQLConnector
 from src.shared.ingestion.checkpoint_manager import PostgresCheckpointManager
 
 
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.postgres_integration,
+]
+
 TABLE_NAME = "w45_checkpoint_test"
 
 
@@ -31,9 +36,9 @@ def checkpoint_test_table():
 
 def _count_rows():
     with PostgreSQLConnector() as connection:
-        return connection.fetch_results(
-            f"SELECT COUNT(*) FROM bronze.{TABLE_NAME}"
-        )[0][0]
+        return connection.fetch_results(f"SELECT COUNT(*) FROM bronze.{TABLE_NAME}")[0][
+            0
+        ]
 
 
 def test_batch_data_and_checkpoint_commit_together():

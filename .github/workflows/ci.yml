@@ -58,6 +58,27 @@ jobs:
             mypy.log
             quality-status.txt
 
+  dbt-parse:
+    runs-on: ubuntu-latest
+    env:
+      # dbt parse does not open a connection; the profile only needs to render.
+      POSTGRES_PASSWORD: dbt_parse_only
+      DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dbt
+        run: pip install -r requirements-dbt.txt
+      - name: Parse dbt project and resolve selectors
+        run: |
+          cp dbt/profiles.yml.example dbt/profiles.yml
+          dbt parse --project-dir dbt --profiles-dir dbt
+          dbt ls --project-dir dbt --profiles-dir dbt --resource-type source
+          dbt ls --project-dir dbt --profiles-dir dbt --selector silver
+          dbt ls --project-dir dbt --profiles-dir dbt --selector gold
+
   integration-postgres:
     runs-on: ubuntu-latest
     env:

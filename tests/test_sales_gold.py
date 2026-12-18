@@ -38,7 +38,9 @@ class TestBuildDimDate:
 
     def test_build_dim_date_sets_year_quarter_month_attributes(self):
         """Date dimension should correctly calculate year, quarter, month."""
-        headers = pd.DataFrame({"order_date": ["2011-01-15", "2011-04-15", "2011-10-15"]})
+        headers = pd.DataFrame(
+            {"order_date": ["2011-01-15", "2011-04-15", "2011-10-15"]}
+        )
 
         result = build_dim_date(headers)
 
@@ -54,7 +56,9 @@ class TestBuildDimDate:
     def test_build_dim_date_identifies_weekends(self):
         """Date dimension should correctly identify weekends (Saturday/Sunday)."""
         # 2011-05-28 is Saturday, 2011-05-29 is Sunday, 2011-05-30 is Monday
-        headers = pd.DataFrame({"order_date": ["2011-05-28", "2011-05-29", "2011-05-30"]})
+        headers = pd.DataFrame(
+            {"order_date": ["2011-05-28", "2011-05-29", "2011-05-30"]}
+        )
 
         result = build_dim_date(headers)
 
@@ -77,16 +81,18 @@ class TestBuildDimensions:
 
     def test_build_dim_customer_deduplicates_by_customer_id(self):
         """Customer dimension should have unique customer_id."""
-        customers = pd.DataFrame({
-            "customer_id": [1, 1, 2],
-            "customer_name": ["ABC Corp", "ABC Corp", "XYZ Inc"],
-            "customer_type": ["STORE", "STORE", "INDIVIDUAL"],
-            "customer_name_source": ["ACCOUNT", "ACCOUNT", "PERSON"],
-            "person_id": [None, None, 100],
-            "store_id": [None, None, 10],
-            "territory_id": [1, 1, 2],
-            "account_number": ["AA123", "AA123", "XX456"],
-        })
+        customers = pd.DataFrame(
+            {
+                "customer_id": [1, 1, 2],
+                "customer_name": ["ABC Corp", "ABC Corp", "XYZ Inc"],
+                "customer_type": ["STORE", "STORE", "INDIVIDUAL"],
+                "customer_name_source": ["ACCOUNT", "ACCOUNT", "PERSON"],
+                "person_id": [None, None, 100],
+                "store_id": [None, None, 10],
+                "territory_id": [1, 1, 2],
+                "account_number": ["AA123", "AA123", "XX456"],
+            }
+        )
 
         result = build_dim_customer(customers)
 
@@ -95,17 +101,19 @@ class TestBuildDimensions:
 
     def test_build_dim_product_deduplicates_by_product_id(self):
         """Product dimension should have unique product_id."""
-        products = pd.DataFrame({
-            "product_id": [100, 100, 101],
-            "product_name": ["Road Bike", "Road Bike", "Mountain Bike"],
-            "product_number": ["BK-R001", "BK-R001", "BK-M001"],
-            "product_line": ["R", "R", "M"],
-            "class": ["H", "H", "L"],
-            "style": ["U", "U", "U"],
-            "list_price": [500.00, 500.00, 400.00],
-            "standard_cost": [250.00, 250.00, 200.00],
-            "is_discontinued": [False, False, False],
-        })
+        products = pd.DataFrame(
+            {
+                "product_id": [100, 100, 101],
+                "product_name": ["Road Bike", "Road Bike", "Mountain Bike"],
+                "product_number": ["BK-R001", "BK-R001", "BK-M001"],
+                "product_line": ["R", "R", "M"],
+                "class": ["H", "H", "L"],
+                "style": ["U", "U", "U"],
+                "list_price": [500.00, 500.00, 400.00],
+                "standard_cost": [250.00, 250.00, 200.00],
+                "is_discontinued": [False, False, False],
+            }
+        )
 
         result = build_dim_product(products)
 
@@ -117,16 +125,18 @@ class TestBuildDimensions:
         assert "style" not in result.columns
 
     def test_dimension_duplicate_selection_is_deterministic(self):
-        customers = pd.DataFrame({
-            "customer_id": [1, 1],
-            "customer_name": ["Zeta", "Alpha"],
-            "customer_type": ["INDIVIDUAL", "INDIVIDUAL"],
-            "customer_name_source": ["PERSON", "PERSON"],
-            "person_id": [2, 1],
-            "store_id": [2, 1],
-            "territory_id": [2, 1],
-            "account_number": ["ZZ", "AA"],
-        })
+        customers = pd.DataFrame(
+            {
+                "customer_id": [1, 1],
+                "customer_name": ["Zeta", "Alpha"],
+                "customer_type": ["INDIVIDUAL", "INDIVIDUAL"],
+                "customer_name_source": ["PERSON", "PERSON"],
+                "person_id": [2, 1],
+                "store_id": [2, 1],
+                "territory_id": [2, 1],
+                "account_number": ["ZZ", "AA"],
+            }
+        )
 
         result = build_dim_customer(customers.sample(frac=1, random_state=7))
 
@@ -134,12 +144,14 @@ class TestBuildDimensions:
 
     def test_build_dim_territory_deduplicates_by_territory_id(self):
         """Territory dimension should have unique territory_id."""
-        territories = pd.DataFrame({
-            "territory_id": [1, 1, 2],
-            "territory_name": ["Northwest", "Northwest", "Southwest"],
-            "country_region_code": ["US", "US", "US"],
-            "territory_group": ["North America", "North America", "North America"],
-        })
+        territories = pd.DataFrame(
+            {
+                "territory_id": [1, 1, 2],
+                "territory_name": ["Northwest", "Northwest", "Southwest"],
+                "country_region_code": ["US", "US", "US"],
+                "territory_group": ["North America", "North America", "North America"],
+            }
+        )
 
         result = build_dim_territory(territories)
 
@@ -150,30 +162,38 @@ class TestBuildDimensions:
         with pytest.raises(DimensionBuildError, match="Missing dimension columns"):
             build_dim_customer(pd.DataFrame({"customer_id": [1]}))
 
-        customers = pd.DataFrame({
-            "customer_id": [None],
-            "customer_name": ["ABC Corp"],
-            "customer_type": ["STORE"],
-            "customer_name_source": ["ACCOUNT"],
-            "person_id": [None],
-            "store_id": [None],
-            "territory_id": [1],
-            "account_number": ["AA123"],
-        })
+        customers = pd.DataFrame(
+            {
+                "customer_id": [None],
+                "customer_name": ["ABC Corp"],
+                "customer_type": ["STORE"],
+                "customer_name_source": ["ACCOUNT"],
+                "person_id": [None],
+                "store_id": [None],
+                "territory_id": [1],
+                "account_number": ["AA123"],
+            }
+        )
         with pytest.raises(DimensionBuildError, match="NULL values"):
             build_dim_customer(customers)
 
     def test_build_dim_salesperson_deduplicates_by_salesperson_id(self):
         """Salesperson dimension should have unique salesperson_id."""
-        salespeople = pd.DataFrame({
-            "salesperson_id": [274, 274, 275],
-            "business_entity_id": [274, 274, 275],
-            "territory_id": [1, 1, 2],
-            "sales_quota": [300000.00, 300000.00, 250000.00],
-            "bonus": [4000.00, 4000.00, 5000.00],
-            "commission_pct": [0.01, 0.01, 0.015],
-            "salesperson_name": ["Linda Mitchell", "Linda Mitchell", "Jillian Carson"],
-        })
+        salespeople = pd.DataFrame(
+            {
+                "salesperson_id": [274, 274, 275],
+                "business_entity_id": [274, 274, 275],
+                "territory_id": [1, 1, 2],
+                "sales_quota": [300000.00, 300000.00, 250000.00],
+                "bonus": [4000.00, 4000.00, 5000.00],
+                "commission_pct": [0.01, 0.01, 0.015],
+                "salesperson_name": [
+                    "Linda Mitchell",
+                    "Linda Mitchell",
+                    "Jillian Carson",
+                ],
+            }
+        )
 
         result = build_dim_salesperson(salespeople)
 
@@ -186,22 +206,26 @@ class TestBuildFactSales:
 
     def test_build_fact_sales_preserves_line_item_grain(self):
         """Fact sales should maintain line-item grain (sales_order_detail_id unique)."""
-        details = pd.DataFrame({
-            "sales_order_id": [1, 1],
-            "sales_order_detail_id": [10, 11],
-            "product_id": [100, 101],
-            "order_qty": [2, 1],
-            "unit_price": [5.0, 10.0],
-            "unit_price_discount": [0.1, 0.0],
-            "line_total": [9.0, 10.0],
-        })
-        headers = pd.DataFrame({
-            "sales_order_id": [1],
-            "order_date": ["2011-05-31"],
-            "customer_id": [20],
-            "territory_id": [1],
-            "salesperson_id": [None],
-        })
+        details = pd.DataFrame(
+            {
+                "sales_order_id": [1, 1],
+                "sales_order_detail_id": [10, 11],
+                "product_id": [100, 101],
+                "order_qty": [2, 1],
+                "unit_price": [5.0, 10.0],
+                "unit_price_discount": [0.1, 0.0],
+                "line_total": [9.0, 10.0],
+            }
+        )
+        headers = pd.DataFrame(
+            {
+                "sales_order_id": [1],
+                "order_date": ["2011-05-31"],
+                "customer_id": [20],
+                "territory_id": [1],
+                "salesperson_id": [None],
+            }
+        )
 
         result = build_fact_sales(details, headers)
 
@@ -210,22 +234,26 @@ class TestBuildFactSales:
 
     def test_build_fact_sales_calculates_discount_amount(self):
         """Discount amount should be gross - line_total."""
-        details = pd.DataFrame({
-            "sales_order_id": [1],
-            "sales_order_detail_id": [10],
-            "product_id": [100],
-            "order_qty": [2],
-            "unit_price": [10.0],
-            "unit_price_discount": [0.1],
-            "line_total": [18.0],
-        })
-        headers = pd.DataFrame({
-            "sales_order_id": [1],
-            "order_date": ["2011-05-31"],
-            "customer_id": [20],
-            "territory_id": [1],
-            "salesperson_id": [None],
-        })
+        details = pd.DataFrame(
+            {
+                "sales_order_id": [1],
+                "sales_order_detail_id": [10],
+                "product_id": [100],
+                "order_qty": [2],
+                "unit_price": [10.0],
+                "unit_price_discount": [0.1],
+                "line_total": [18.0],
+            }
+        )
+        headers = pd.DataFrame(
+            {
+                "sales_order_id": [1],
+                "order_date": ["2011-05-31"],
+                "customer_id": [20],
+                "territory_id": [1],
+                "salesperson_id": [None],
+            }
+        )
 
         result = build_fact_sales(details, headers)
 
@@ -234,22 +262,26 @@ class TestBuildFactSales:
 
     def test_build_fact_sales_creates_order_date_id_yyyymmdd(self):
         """Order date ID should be YYYYMMDD format."""
-        details = pd.DataFrame({
-            "sales_order_id": [1],
-            "sales_order_detail_id": [10],
-            "product_id": [100],
-            "order_qty": [1],
-            "unit_price": [5.0],
-            "unit_price_discount": [0.0],
-            "line_total": [5.0],
-        })
-        headers = pd.DataFrame({
-            "sales_order_id": [1],
-            "order_date": ["2011-05-31"],
-            "customer_id": [20],
-            "territory_id": [1],
-            "salesperson_id": [None],
-        })
+        details = pd.DataFrame(
+            {
+                "sales_order_id": [1],
+                "sales_order_detail_id": [10],
+                "product_id": [100],
+                "order_qty": [1],
+                "unit_price": [5.0],
+                "unit_price_discount": [0.0],
+                "line_total": [5.0],
+            }
+        )
+        headers = pd.DataFrame(
+            {
+                "sales_order_id": [1],
+                "order_date": ["2011-05-31"],
+                "customer_id": [20],
+                "territory_id": [1],
+                "salesperson_id": [None],
+            }
+        )
 
         result = build_fact_sales(details, headers)
 
@@ -257,22 +289,26 @@ class TestBuildFactSales:
 
     def test_build_fact_sales_net_sales_equals_line_total(self):
         """Net sales should equal line total."""
-        details = pd.DataFrame({
-            "sales_order_id": [1],
-            "sales_order_detail_id": [10],
-            "product_id": [100],
-            "order_qty": [1],
-            "unit_price": [100.0],
-            "unit_price_discount": [0.1],
-            "line_total": [90.0],
-        })
-        headers = pd.DataFrame({
-            "sales_order_id": [1],
-            "order_date": ["2011-05-31"],
-            "customer_id": [20],
-            "territory_id": [1],
-            "salesperson_id": [None],
-        })
+        details = pd.DataFrame(
+            {
+                "sales_order_id": [1],
+                "sales_order_detail_id": [10],
+                "product_id": [100],
+                "order_qty": [1],
+                "unit_price": [100.0],
+                "unit_price_discount": [0.1],
+                "line_total": [90.0],
+            }
+        )
+        headers = pd.DataFrame(
+            {
+                "sales_order_id": [1],
+                "order_date": ["2011-05-31"],
+                "customer_id": [20],
+                "territory_id": [1],
+                "salesperson_id": [None],
+            }
+        )
 
         result = build_fact_sales(details, headers)
 
@@ -280,22 +316,26 @@ class TestBuildFactSales:
 
     def test_build_fact_sales_handles_null_salesperson_id(self):
         """Salesperson ID should handle NULL values as Int64 nullable type."""
-        details = pd.DataFrame({
-            "sales_order_id": [1, 2],
-            "sales_order_detail_id": [10, 20],
-            "product_id": [100, 101],
-            "order_qty": [1, 1],
-            "unit_price": [5.0, 10.0],
-            "unit_price_discount": [0.0, 0.0],
-            "line_total": [5.0, 10.0],
-        })
-        headers = pd.DataFrame({
-            "sales_order_id": [1, 2],
-            "order_date": ["2011-05-31", "2011-06-01"],
-            "customer_id": [20, 21],
-            "territory_id": [1, 1],
-            "salesperson_id": [274, None],
-        })
+        details = pd.DataFrame(
+            {
+                "sales_order_id": [1, 2],
+                "sales_order_detail_id": [10, 20],
+                "product_id": [100, 101],
+                "order_qty": [1, 1],
+                "unit_price": [5.0, 10.0],
+                "unit_price_discount": [0.0, 0.0],
+                "line_total": [5.0, 10.0],
+            }
+        )
+        headers = pd.DataFrame(
+            {
+                "sales_order_id": [1, 2],
+                "order_date": ["2011-05-31", "2011-06-01"],
+                "customer_id": [20, 21],
+                "territory_id": [1, 1],
+                "salesperson_id": [274, None],
+            }
+        )
 
         result = build_fact_sales(details, headers)
 
@@ -305,22 +345,26 @@ class TestBuildFactSales:
 
     def test_build_fact_sales_joins_many_to_one_on_sales_order_id(self):
         """Fact sales should have many detail rows joining to one header."""
-        details = pd.DataFrame({
-            "sales_order_id": [1, 1, 1],
-            "sales_order_detail_id": [10, 11, 12],
-            "product_id": [100, 101, 102],
-            "order_qty": [1, 1, 1],
-            "unit_price": [5.0, 10.0, 15.0],
-            "unit_price_discount": [0.0, 0.0, 0.0],
-            "line_total": [5.0, 10.0, 15.0],
-        })
-        headers = pd.DataFrame({
-            "sales_order_id": [1],
-            "order_date": ["2011-05-31"],
-            "customer_id": [20],
-            "territory_id": [1],
-            "salesperson_id": [274],
-        })
+        details = pd.DataFrame(
+            {
+                "sales_order_id": [1, 1, 1],
+                "sales_order_detail_id": [10, 11, 12],
+                "product_id": [100, 101, 102],
+                "order_qty": [1, 1, 1],
+                "unit_price": [5.0, 10.0, 15.0],
+                "unit_price_discount": [0.0, 0.0, 0.0],
+                "line_total": [5.0, 10.0, 15.0],
+            }
+        )
+        headers = pd.DataFrame(
+            {
+                "sales_order_id": [1],
+                "order_date": ["2011-05-31"],
+                "customer_id": [20],
+                "territory_id": [1],
+                "salesperson_id": [274],
+            }
+        )
 
         result = build_fact_sales(details, headers)
 
@@ -332,22 +376,26 @@ class TestBuildFactSales:
 
     def test_build_fact_sales_converts_numeric_fields_to_int64_or_float(self):
         """Numeric fields should be properly typed."""
-        details = pd.DataFrame({
-            "sales_order_id": [1],  # Must match header type (int)
-            "sales_order_detail_id": [10],
-            "product_id": [100],
-            "order_qty": ["2"],  # string
-            "unit_price": ["5.50"],  # string
-            "unit_price_discount": ["0.1"],  # string
-            "line_total": ["11.00"],  # string
-        })
-        headers = pd.DataFrame({
-            "sales_order_id": [1],  # int
-            "order_date": ["2011-05-31"],
-            "customer_id": [20],
-            "territory_id": [1],
-            "salesperson_id": [None],
-        })
+        details = pd.DataFrame(
+            {
+                "sales_order_id": [1],  # Must match header type (int)
+                "sales_order_detail_id": [10],
+                "product_id": [100],
+                "order_qty": ["2"],  # string
+                "unit_price": ["5.50"],  # string
+                "unit_price_discount": ["0.1"],  # string
+                "line_total": ["11.00"],  # string
+            }
+        )
+        headers = pd.DataFrame(
+            {
+                "sales_order_id": [1],  # int
+                "order_date": ["2011-05-31"],
+                "customer_id": [20],
+                "territory_id": [1],
+                "salesperson_id": [None],
+            }
+        )
 
         result = build_fact_sales(details, headers)
 
@@ -361,50 +409,67 @@ class TestFactSalesIntegrity:
 
     def test_fact_sales_output_columns_match_specification(self):
         """Fact sales should output correct column set."""
-        details = pd.DataFrame({
-            "sales_order_id": [1],
-            "sales_order_detail_id": [10],
-            "product_id": [100],
-            "order_qty": [1],
-            "unit_price": [5.0],
-            "unit_price_discount": [0.0],
-            "line_total": [5.0],
-        })
-        headers = pd.DataFrame({
-            "sales_order_id": [1],
-            "order_date": ["2011-05-31"],
-            "customer_id": [20],
-            "territory_id": [1],
-            "salesperson_id": [None],
-        })
+        details = pd.DataFrame(
+            {
+                "sales_order_id": [1],
+                "sales_order_detail_id": [10],
+                "product_id": [100],
+                "order_qty": [1],
+                "unit_price": [5.0],
+                "unit_price_discount": [0.0],
+                "line_total": [5.0],
+            }
+        )
+        headers = pd.DataFrame(
+            {
+                "sales_order_id": [1],
+                "order_date": ["2011-05-31"],
+                "customer_id": [20],
+                "territory_id": [1],
+                "salesperson_id": [None],
+            }
+        )
 
         result = build_fact_sales(details, headers)
 
         expected_cols = {
-            "sales_order_id", "sales_order_detail_id", "order_date_id",
-            "customer_id", "product_id", "territory_id", "salesperson_id",
-            "order_qty", "unit_price", "discount_amount", "line_total", "net_sales",
+            "sales_order_id",
+            "sales_order_detail_id",
+            "order_date_id",
+            "customer_id",
+            "product_id",
+            "territory_id",
+            "salesperson_id",
+            "order_qty",
+            "unit_price",
+            "discount_amount",
+            "line_total",
+            "net_sales",
         }
         assert set(result.columns) == expected_cols
 
     def test_fact_sales_no_nulls_in_required_fields(self):
         """Required FK fields should not be NULL."""
-        details = pd.DataFrame({
-            "sales_order_id": [1],
-            "sales_order_detail_id": [10],
-            "product_id": [100],
-            "order_qty": [1],
-            "unit_price": [5.0],
-            "unit_price_discount": [0.0],
-            "line_total": [5.0],
-        })
-        headers = pd.DataFrame({
-            "sales_order_id": [1],
-            "order_date": ["2011-05-31"],
-            "customer_id": [20],
-            "territory_id": [1],
-            "salesperson_id": [None],
-        })
+        details = pd.DataFrame(
+            {
+                "sales_order_id": [1],
+                "sales_order_detail_id": [10],
+                "product_id": [100],
+                "order_qty": [1],
+                "unit_price": [5.0],
+                "unit_price_discount": [0.0],
+                "line_total": [5.0],
+            }
+        )
+        headers = pd.DataFrame(
+            {
+                "sales_order_id": [1],
+                "order_date": ["2011-05-31"],
+                "customer_id": [20],
+                "territory_id": [1],
+                "salesperson_id": [None],
+            }
+        )
 
         result = build_fact_sales(details, headers)
 
@@ -424,22 +489,26 @@ class TestKPICalculations:
     def test_sample_order_kpi_calculation(self):
         """Validate KPI calculation on sample order."""
         # Order: 2 units @ $10.00 with 10% discount = $18.00
-        details = pd.DataFrame({
-            "sales_order_id": [43697],
-            "sales_order_detail_id": [100001],
-            "product_id": [500],
-            "order_qty": [2],
-            "unit_price": [10.0],
-            "unit_price_discount": [0.1],
-            "line_total": [18.0],
-        })
-        headers = pd.DataFrame({
-            "sales_order_id": [43697],
-            "order_date": ["2011-06-15"],
-            "customer_id": [21768],
-            "territory_id": [6],
-            "salesperson_id": [None],
-        })
+        details = pd.DataFrame(
+            {
+                "sales_order_id": [43697],
+                "sales_order_detail_id": [100001],
+                "product_id": [500],
+                "order_qty": [2],
+                "unit_price": [10.0],
+                "unit_price_discount": [0.1],
+                "line_total": [18.0],
+            }
+        )
+        headers = pd.DataFrame(
+            {
+                "sales_order_id": [43697],
+                "order_date": ["2011-06-15"],
+                "customer_id": [21768],
+                "territory_id": [6],
+                "salesperson_id": [None],
+            }
+        )
 
         result = build_fact_sales(details, headers)
         row = result.iloc[0]

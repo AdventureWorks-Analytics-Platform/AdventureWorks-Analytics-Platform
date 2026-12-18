@@ -17,9 +17,7 @@ class _ResumeExtractor:
         self.resume_calls.append(start_after)
         if start_after is None:
             return iter(self.batches)
-        return iter(
-            batch for batch in self.batches if batch.lower_bound > start_after
-        )
+        return iter(batch for batch in self.batches if batch.lower_bound > start_after)
 
 
 class _ResumeLoader:
@@ -94,9 +92,7 @@ def test_restart_resume_reuses_identity_appends_and_validates_full_staging():
         sleeper=lambda _: None,
     )
 
-    first = job.run(load_date=__import__("datetime").datetime(2026, 9, 5))[
-        "customer"
-    ]
+    first = job.run(load_date=__import__("datetime").datetime(2026, 9, 5))["customer"]
     assert first["status"] == "FAILED"
     load_id = first["load_id"]
 

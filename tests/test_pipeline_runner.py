@@ -1,4 +1,48 @@
+import json
+
+import pytest
+
+import src.app.pipeline_runner as pipeline_runner_module
 from src.app.pipeline_runner import PipelineRunner
+from src.shared.ingestion.postgres_writer_lease import WriterLeaseConflictError
+
+
+class _FakeHeartbeat:
+    def __init__(self, events):
+        self.events = events
+
+    def start(self):
+        self.events.append("heartbeat_started")
+
+    def assert_owned(self):
+        self.events.append("lease_checked")
+
+    def stop(self):
+        self.events.append("heartbeat_stopped")
+
+
+class _FakeWriterLease:
+    def __init__(self, settings=None):
+        self.events = []
+
+    def acquire(self, owner_id):
+        self.events.append(("acquire", owner_id))
+
+    def renew(self, owner_id):
+        self.events.append(("renew", owner_id))
+
+    def release(self, owner_id):
+        self.events.append(("release", owner_id))
+        return True
+
+    def start_heartbeat(self, owner_id):
+        self.events.append(("start_heartbeat", owner_id))
+        return _FakeHeartbeat(self.events)
+
+
+@pytest.fixture(autouse=True)
+def use_fake_writer_lease(monkeypatch):
+    monkeypatch.setattr(pipeline_runner_module, "PostgresWriterLease", _FakeWriterLease)
 
 
 class _Health:
@@ -25,9 +69,13 @@ class _Stage:
     def __init__(self, status="SUCCESS"):
         self.status = status
         self.called = False
+        self.pipeline_run_id = None
+        self.lease_guard = None
 
-    def run(self, mode="full"):
+    def run(self, mode="full", pipeline_run_id=None, lease_guard=None):
         self.called = True
+        self.pipeline_run_id = pipeline_run_id
+        self.lease_guard = lease_guard
         return {"status": self.status, "bronze": {}, "silver": {}}
 
 
@@ -61,6 +109,17 @@ class _OrderedPipeline:
             "snapshot_id": "snapshot-1",
             "bronze": {"customer": {"status": "SUCCESS", "rows_written": 3}},
             "silver": {"customer": {"status": "SUCCESS", "rows_written": 2}},
+        }
+
+
+class _BronzeGateFailurePipeline:
+    def run(self, mode="full"):
+        return {
+            "status": "FAILED",
+            "snapshot_id": "snapshot-1",
+            "bronze": {"customer": {"status": "SUCCESS", "rows_written": 3}},
+            "bronze_gate": {"status": "FAILED", "reason": "missing target"},
+            "silver": None,
         }
 
 
@@ -102,6 +161,107 @@ def test_runner_success_keeps_gold_registered_but_not_requested():
     assert result["gold"]["status"] == "NOT_REQUESTED"
     assert result["failed_stage"] is None
     assert result["duration_ms"] >= 0
+    assert stage.pipeline_run_id == result["run_id"]
+    assert callable(stage.lease_guard)
+
+
+def test_runner_reuses_external_lease_without_releasing_it():
+    writer_lease = _FakeWriterLease()
+    runner = PipelineRunner(
+        _Health(),
+        _Bootstrap(),
+        _Stage(),
+        writer_lease=writer_lease,
+    )
+
+    result = runner.run(lease_owner_id="airflow/dag-run-1")
+
+    assert result["status"] == "SUCCESS"
+    assert ("renew", "airflow/dag-run-1") in writer_lease.events
+    assert ("acquire", "airflow/dag-run-1") not in writer_lease.events
+    assert ("release", "airflow/dag-run-1") not in writer_lease.events
+
+
+def test_runner_passes_recovery_snapshot_and_lease_owner_to_silver_stage():
+    class _RecoveryPipeline:
+        def __init__(self):
+            self.arguments = None
+
+        def run(
+            self,
+            mode="full",
+            stage="full",
+            recovery_snapshot_id=None,
+            lease_owner_id=None,
+            pipeline_run_id=None,
+            lease_guard=None,
+        ):
+            self.arguments = (
+                stage,
+                recovery_snapshot_id,
+                lease_owner_id,
+                callable(lease_guard),
+            )
+            return {"status": "SUCCESS", "snapshot_id": recovery_snapshot_id}
+
+    pipeline = _RecoveryPipeline()
+    result = PipelineRunner(
+        _Health(),
+        _Bootstrap(),
+        pipeline,
+    ).run(
+        stage="silver",
+        recovery_snapshot_id="snapshot-1",
+        lease_owner_id="airflow/dag-run-1",
+    )
+
+    assert result["status"] == "SUCCESS"
+    assert pipeline.arguments == (
+        "silver",
+        "snapshot-1",
+        "airflow/dag-run-1",
+        True,
+    )
+
+
+def test_runner_fails_fast_when_writer_lease_conflicts():
+    class _ConflictingLease(_FakeWriterLease):
+        def acquire(self, owner_id):
+            raise WriterLeaseConflictError("lease held")
+
+    health = _Health()
+    result = PipelineRunner(
+        health,
+        _Bootstrap(),
+        _Stage(),
+        writer_lease=_ConflictingLease(),
+    ).run()
+
+    assert result["status"] == "FAILED"
+    assert result["failed_stage"] == "lock"
+    assert result["error"] == "lease held"
+    assert health.called is False
+
+
+def test_runner_reports_lock_failure_when_lease_store_is_unreachable():
+    class _UnreachableLease(_FakeWriterLease):
+        def acquire(self, owner_id):
+            raise RuntimeError("Not connected to PostgreSQL")
+
+    health = _Health()
+    bootstrap = _Bootstrap()
+    result = PipelineRunner(
+        health,
+        bootstrap,
+        _Stage(),
+        writer_lease=_UnreachableLease(),
+    ).run()
+
+    assert result["status"] == "FAILED"
+    assert result["failed_stage"] == "lock"
+    assert "Not connected" in result["error"]
+    assert health.called is False
+    assert bootstrap.called is False
 
 
 def test_runner_uses_documented_error_message_field():
@@ -144,6 +304,32 @@ def test_runner_stage_failure_records_silver_failure():
     assert result["gold"]["status"] == "NOT_REQUESTED"
 
 
+def test_runner_attributes_bronze_gate_failure_to_bronze_only(caplog):
+    result = PipelineRunner(
+        _Health(),
+        _Bootstrap(),
+        _BronzeGateFailurePipeline(),
+        gold_pipeline=_OrderedGold([]),
+    ).run()
+
+    bronze_stage, silver_stage = result["stages"][-2:]
+    assert result["failed_stage"] == "bronze"
+    assert bronze_stage["status"] == "FAILED"
+    assert bronze_stage["failed"] is True
+    assert silver_stage["status"] == "NOT_REQUESTED"
+    assert silver_stage["failed"] is False
+    assert result["gold"]["status"] == "NOT_REQUESTED"
+    pipeline_events = [
+        json.loads(record.getMessage())
+        for record in caplog.records
+        if record.name == "src.app.pipeline_runner"
+    ]
+    failed_events = [
+        event for event in pipeline_events if event.get("event") == "stage.failed"
+    ]
+    assert [event["stage"] for event in failed_events] == ["bronze"]
+
+
 def test_runner_full_stage_order_and_structured_stage_results():
     events = []
     result = PipelineRunner(
@@ -156,14 +342,23 @@ def test_runner_full_stage_order_and_structured_stage_results():
     assert events == ["health", "bootstrap", "bronze_silver", "gold"]
     assert result["status"] == "SUCCESS"
     assert [item["stage"] for item in result["stages"]] == [
-        "health", "bootstrap", "bronze", "silver", "gold"
+        "health",
+        "bootstrap",
+        "bronze",
+        "silver",
+        "gold",
     ]
     assert result["counts"]["rows_written"] == 9
     assert result["rows_written"] == 9
     assert result["gold"]["current_pointer"]["gold_version"] == "v001"
     assert result["gold"]["pipeline_snapshot_id"] == result["run_id"]
     assert PipelineRunner.stage_order == (
-        "settings", "health", "bootstrap", "bronze", "silver", "gold"
+        "settings",
+        "health",
+        "bootstrap",
+        "bronze",
+        "silver",
+        "gold",
     )
 
 

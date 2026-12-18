@@ -30,7 +30,12 @@ BATCH_ID = "persistent-test-batch"
 def persistent_tables():
     ensure_ingestion_schema()
     with PostgreSQLConnector() as connection:
-        for table in ("rejected_records", "batch_load_audit", "table_load_audit", "pipeline_run_audit"):
+        for table in (
+            "rejected_records",
+            "batch_load_audit",
+            "table_load_audit",
+            "pipeline_run_audit",
+        ):
             connection.execute_query(
                 f"DELETE FROM bronze.{table} WHERE "
                 + ("run_id = %s" if table != "batch_load_audit" else "batch_id = %s"),
@@ -57,15 +62,33 @@ def test_persistent_audit_and_quarantine_survive_service_recreation():
     audit = PostgresAuditService()
     audit.record_run(RunAudit(RUN_ID, "bronze", "full", IngestionStatus.SUCCESS, now))
     audit.record_table_load(
-        TableLoadAudit(LOAD_ID, RUN_ID, "bronze", "Sales.Customer", "bronze.customer",
-                       IngestionStatus.SUCCESS, rows_read=2, rows_written=1, rows_rejected=1)
+        TableLoadAudit(
+            LOAD_ID,
+            RUN_ID,
+            "bronze",
+            "Sales.Customer",
+            "bronze.customer",
+            IngestionStatus.SUCCESS,
+            rows_read=2,
+            rows_written=1,
+            rows_rejected=1,
+        )
     )
     audit.record_batch(
-        BatchLoadAudit(BATCH_ID, LOAD_ID, 1, "1", "2", 2, 1, 1, 1,
-                       IngestionStatus.SUCCESS, now)
+        BatchLoadAudit(
+            BATCH_ID, LOAD_ID, 1, "1", "2", 2, 1, 1, 1, IngestionStatus.SUCCESS, now
+        )
     )
-    rejected = RejectedRecord(RUN_ID, LOAD_ID, BATCH_ID, "Sales.Customer", "2", "hash-2",
-                              "NULL primary key: ID", now)
+    rejected = RejectedRecord(
+        RUN_ID,
+        LOAD_ID,
+        BATCH_ID,
+        "Sales.Customer",
+        "2",
+        "hash-2",
+        "NULL primary key: ID",
+        now,
+    )
     quarantine = PostgresQuarantineService()
     quarantine.record(rejected)
     quarantine.record(rejected)
@@ -81,9 +104,7 @@ def test_persistent_audit_and_quarantine_survive_service_recreation():
 def test_persistent_batch_audit_rejects_duplicate_identity():
     audit = PostgresAuditService()
     now = datetime.now(timezone.utc)
-    audit.record_run(
-        RunAudit(RUN_ID, "bronze", "full", IngestionStatus.SUCCESS, now)
-    )
+    audit.record_run(RunAudit(RUN_ID, "bronze", "full", IngestionStatus.SUCCESS, now))
     audit.record_table_load(
         TableLoadAudit(
             LOAD_ID,
@@ -94,7 +115,9 @@ def test_persistent_batch_audit_rejects_duplicate_identity():
             IngestionStatus.SUCCESS,
         )
     )
-    record = BatchLoadAudit(BATCH_ID, LOAD_ID, 1, status=IngestionStatus.SUCCESS, committed_at=now)
+    record = BatchLoadAudit(
+        BATCH_ID, LOAD_ID, 1, status=IngestionStatus.SUCCESS, committed_at=now
+    )
     audit.record_batch(record)
     with pytest.raises(ValueError, match="already exists"):
         audit.record_batch(record)

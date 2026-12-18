@@ -17,14 +17,22 @@ def test_audit_service_keeps_run_table_and_batch_history():
     service.record_run(RunAudit("run-1", "sales", "full", IngestionStatus.SUCCESS, now))
     service.record_table_load(
         TableLoadAudit(
-            "load-1", "run-1", "bronze", "Sales.Customer",
-            "bronze.customer", IngestionStatus.SUCCESS,
+            "load-1",
+            "run-1",
+            "bronze",
+            "Sales.Customer",
+            "bronze.customer",
+            IngestionStatus.SUCCESS,
         )
     )
     service.record_batch(
         BatchLoadAudit(
-            "batch-1", "load-1", 1, upper_bound="100",
-            status=IngestionStatus.SUCCESS, committed_at=now,
+            "batch-1",
+            "load-1",
+            1,
+            upper_bound="100",
+            status=IngestionStatus.SUCCESS,
+            committed_at=now,
         )
     )
 
@@ -48,13 +56,19 @@ def test_audit_service_reconciles_only_stale_non_terminal_runs():
     now = datetime(2026, 9, 5, 12, 0, tzinfo=timezone.utc)
     service.record_run(
         RunAudit(
-            "stale-run", "bronze", "full", IngestionStatus.RETRYING,
+            "stale-run",
+            "bronze",
+            "full",
+            IngestionStatus.RETRYING,
             datetime(2026, 9, 5, 9, 0, tzinfo=timezone.utc),
         )
     )
     service.record_run(
         RunAudit(
-            "active-run", "bronze", "full", IngestionStatus.LOADING,
+            "active-run",
+            "bronze",
+            "full",
+            IngestionStatus.LOADING,
             datetime(2026, 9, 5, 11, 59, tzinfo=timezone.utc),
         )
     )

@@ -2,9 +2,15 @@ import pandas as pd
 import pytest
 
 from src.core.settings import Settings
-from src.features.Sales_Performance.domain.bronze.bronze_validator import BronzeValidator
+from src.features.Sales_Performance.domain.bronze.bronze_validator import (
+    BronzeValidator,
+)
 from src.shared.ingestion.domain_bronze_job import DomainBronzeJob
-from src.shared.ingestion.ingestion_models import ExecutionIdentity, ExtractionBatch, TableSpec
+from src.shared.ingestion.ingestion_models import (
+    ExecutionIdentity,
+    ExtractionBatch,
+    TableSpec,
+)
 from src.shared.ingestion.quarantine_service import QuarantineService
 from src.shared.ingestion.staging_manager import StagingManager
 
@@ -13,10 +19,16 @@ def test_partition_rows_keeps_valid_rows_and_returns_queryable_rejections():
     spec = TableSpec("Sales", "Customer", "bronze", "customer", "ID", ("ID",), "ID")
     identity = ExecutionIdentity("run-1", "load-1", "batch-1")
     dataframe = pd.DataFrame(
-        {"ID": [1, None], "Name": ["valid", "invalid"], "_record_hash": ["hash-1", "hash-2"]}
+        {
+            "ID": [1, None],
+            "Name": ["valid", "invalid"],
+            "_record_hash": ["hash-1", "hash-2"],
+        }
     )
 
-    valid_rows, rejected_rows = BronzeValidator().partition_rows(dataframe, spec, identity)
+    valid_rows, rejected_rows = BronzeValidator().partition_rows(
+        dataframe, spec, identity
+    )
     service = QuarantineService()
     for rejected in rejected_rows:
         service.record(rejected)
@@ -28,7 +40,9 @@ def test_partition_rows_keeps_valid_rows_and_returns_queryable_rejections():
 
 
 def test_partition_rows_fails_closed_for_missing_required_column():
-    spec = TableSpec("Sales", "Customer", "bronze", "customer", "ID", ("ID", "Name"), "ID")
+    spec = TableSpec(
+        "Sales", "Customer", "bronze", "customer", "ID", ("ID", "Name"), "ID"
+    )
     identity = ExecutionIdentity("run-1", "load-1", "batch-1")
 
     with pytest.raises(ValueError, match="Missing required columns"):

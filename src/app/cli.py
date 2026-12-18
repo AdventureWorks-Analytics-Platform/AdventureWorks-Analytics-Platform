@@ -35,7 +35,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="logging verbosity",
     )
     parser.add_argument("--recovery-snapshot", type=Path)
+    parser.add_argument("--recovery-snapshot-id")
     parser.add_argument("--source-snapshot-id")
+    parser.add_argument(
+        "--lease-owner-id",
+        help="reuse a writer lease acquired by an external orchestrator",
+    )
     parser.add_argument("--report", type=Path)
     parser.add_argument("--report-format", choices=("json", "markdown"), default="json")
     return parser
@@ -56,11 +61,17 @@ def main(
             return _delivery_failure_code(
                 "FAILED", f"invalid recovery snapshot: {type(exc).__name__}"
             )
+        if not isinstance(recovery, dict):
+            return _delivery_failure_code(
+                "FAILED", "invalid recovery snapshot: expected a JSON object"
+            )
     result = app_factory().pipeline_runner.run(
         mode=args.mode,
         stage=args.stage,
         recovery_snapshot=recovery,
+        recovery_snapshot_id=args.recovery_snapshot_id,
         source_snapshot_id=args.source_snapshot_id,
+        lease_owner_id=args.lease_owner_id,
     )
     if args.report:
         report_paths = result.get("report_paths")

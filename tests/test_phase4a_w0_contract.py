@@ -2,7 +2,9 @@ import inspect
 
 from src.app.app import App
 from src.features.Sales_Performance.domain.bronze.bronze_loader import BronzeLoader
-from src.features.Sales_Performance.domain.bronze.bronze_validator import BronzeValidator
+from src.features.Sales_Performance.domain.bronze.bronze_validator import (
+    BronzeValidator,
+)
 from src.features.Sales_Performance.domain.bronze.sales_extractor import SalesExtractor
 from src.features.Sales_Performance.jobs.sales_bronze_ingestion_job import (
     SALES_TABLE_SPECS,

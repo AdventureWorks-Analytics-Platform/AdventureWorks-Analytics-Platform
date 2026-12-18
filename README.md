@@ -20,8 +20,30 @@ In addition to the Bronze, Silver, and Gold layers, the system includes a **shar
 | Configuration | pydantic-settings |
 | Testing | pytest, pytest-cov |
 | Code quality | Black, Flake8, MyPy, pylint, isort |
+| SQL transformations | dbt Core 1.11.17, dbt-postgres 1.11.0 |
 | Infrastructure | Docker Compose (PostgreSQL) |
 | Reporting | Power BI |
+
+---
+
+## Local dbt setup (Windows)
+
+dbt is isolated from the Python ingestion environment to avoid dependency conflicts:
+
+```powershell
+py -3.11 -m venv .venv-dbt
+.\.venv-dbt\Scripts\python.exe -m pip install -r requirements-dbt.txt
+New-Item -ItemType Directory -Force "$env:USERPROFILE\.dbt" | Out-Null
+if (-not (Test-Path "$env:USERPROFILE\.dbt\profiles.yml")) {
+    Copy-Item .\dbt\profiles.yml.example "$env:USERPROFILE\.dbt\profiles.yml"
+}
+```
+
+Set the `POSTGRES_*` environment variables for the PowerShell session before running dbt. The profile reads credentials from environment variables; dbt does not automatically load the application's `.env` file.
+
+```powershell
+.\.venv-dbt\Scripts\dbt.exe debug --project-dir .\dbt --profiles-dir "$env:USERPROFILE\.dbt"
+```
 
 ---
 

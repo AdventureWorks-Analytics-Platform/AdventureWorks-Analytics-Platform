@@ -17,7 +17,7 @@ REQUIRED_BRONZE_TARGETS = (
 class BronzeSnapshotGate:
     """Validate one complete, published Bronze snapshot before Silver runs."""
 
-    allowed_statuses = {"SUCCESS", "SUCCESS_WITH_REJECTIONS"}
+    allowed_statuses = {"SUCCESS"}
 
     def __init__(self, required_targets: tuple[str, ...] = REQUIRED_BRONZE_TARGETS):
         self.required_targets = tuple(required_targets)
@@ -49,6 +49,20 @@ class BronzeSnapshotGate:
                 failures.append(
                     f"Bronze table is not successful: {target} "
                     f"status={result.get('status')}"
+                )
+            rows_rejected = result.get("rows_rejected")
+            if (
+                isinstance(rows_rejected, bool)
+                or not isinstance(rows_rejected, int)
+                or rows_rejected < 0
+            ):
+                failures.append(
+                    f"Bronze rejected-row count is invalid or missing: {target}"
+                )
+            elif rows_rejected > 0:
+                failures.append(
+                    f"Bronze table has rejected rows: {target} "
+                    f"rows_rejected={rows_rejected}"
                 )
             if result.get("published") is not True:
                 failures.append(f"Bronze table is not published: {target}")

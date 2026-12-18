@@ -98,7 +98,9 @@ def test_domain_job_retries_transient_write_with_same_batch_identity():
             fromlist=["BronzeValidator"],
         ).BronzeValidator(),
         staging_manager=manager,
-        retry_policy=RetryPolicy(max_attempts=2, initial_delay_seconds=0.01, max_delay_seconds=0.01),
+        retry_policy=RetryPolicy(
+            max_attempts=2, initial_delay_seconds=0.01, max_delay_seconds=0.01
+        ),
         sleeper=lambda _: None,
     )
 
@@ -139,7 +141,9 @@ def test_domain_job_retry_exhaustion_fails_without_publishing():
             fromlist=["BronzeValidator"],
         ).BronzeValidator(),
         staging_manager=manager,
-        retry_policy=RetryPolicy(max_attempts=2, initial_delay_seconds=0.01, max_delay_seconds=0.01),
+        retry_policy=RetryPolicy(
+            max_attempts=2, initial_delay_seconds=0.01, max_delay_seconds=0.01
+        ),
         sleeper=lambda _: None,
     )
 
@@ -149,5 +153,9 @@ def test_domain_job_retry_exhaustion_fails_without_publishing():
     assert result["attempt_count"] == 2
     assert result["published"] is False
     assert manager.get(result["staging_name"]).batch_ids == ()
-    assert IngestionStatus.RETRYING in [audit.status for audit in job.audit_service.runs]
-    assert IngestionStatus.PUBLISHED not in [audit.status for audit in job.audit_service.runs]
+    assert IngestionStatus.RETRYING in [
+        audit.status for audit in job.audit_service.runs
+    ]
+    assert IngestionStatus.PUBLISHED not in [
+        audit.status for audit in job.audit_service.runs
+    ]

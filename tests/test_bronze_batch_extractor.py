@@ -54,9 +54,7 @@ def test_iter_table_batches_uses_fetchmany_order_and_bounds(monkeypatch):
         batch_size=2,
         _env_file=None,
     )
-    spec = TableSpec(
-        "Sales", "Example", "bronze", "example", "ID", ("ID",), "ID"
-    )
+    spec = TableSpec("Sales", "Example", "bronze", "example", "ID", ("ID",), "ID")
 
     batches = list(SalesExtractor(settings=settings).iter_table_batches(spec))
 
@@ -67,7 +65,9 @@ def test_iter_table_batches_uses_fetchmany_order_and_bounds(monkeypatch):
     ]
     assert all(batch.dataframe.shape[0] > 0 for batch in batches)
     assert batches[0].dataframe["_record_hash"].map(len).eq(64).all()
-    assert FakeSQLConnector.last_cursor.query == "SELECT * FROM Sales.Example ORDER BY ID"
+    assert (
+        FakeSQLConnector.last_cursor.query == "SELECT * FROM Sales.Example ORDER BY ID"
+    )
     assert FakeSQLConnector.last_cursor.fetch_sizes == [2, 2, 2]
 
 

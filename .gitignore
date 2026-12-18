@@ -4,6 +4,8 @@ __pycache__/
 *.pyo
 *.pyd
 .venv/
+.venv-dbt/
+.venv64/
 venv/
 
 # IDE
@@ -23,6 +25,10 @@ Thumbs.db
 *.xls
 *.parquet
 *.json
+dbt/target/
+dbt/logs/
+dbt/dbt_packages/
+dbt/profiles.yml
 
 # Local env
 .env
@@ -30,15 +36,8 @@ Thumbs.db
 # Internal working documents for project phases
 /docs/internal/
 
-# Ignore test files and directories
-tests/
-
-# Keep the PostgreSQL integration evidence used by CI in source control.
-!tests/
-tests/*
-!tests/test_postgres_gold_candidate_integration.py
-!tests/test_postgres_gold_constraints_integration.py
-!tests/test_postgres_gold_publish_integration.py
-!tests/test_postgres_gold_reconciliation_integration.py
-!tests/test_postgres_gold_streaming_integration.py
-!tests/test_postgres_silver_sql_dedup_validator_integration.py
+# Test and tool caches (test source files are tracked so CI runs all of them)
+.pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/

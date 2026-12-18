@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Dict, Optional
+from typing import Callable, Dict, Optional
 
 from src.core.settings import Settings
 from src.features.Sales_Performance.jobs.sales_bronze_job import (
@@ -19,6 +19,14 @@ class SalesBronzeIngestionJob:
     ) -> Dict[str, Dict]:
         return self._job.run(mode=mode, load_date=load_date)
 
+    def run_with_lease_guard(
+        self,
+        mode: str = "full",
+        load_date: Optional[datetime] = None,
+        lease_guard: Callable[[], None] | None = None,
+    ) -> Dict[str, Dict]:
+        return self._job.run(mode=mode, load_date=load_date, lease_guard=lease_guard)
+
     def resume(
         self,
         resume_load_ids: dict[str, str],
@@ -29,6 +37,20 @@ class SalesBronzeIngestionJob:
             mode=mode,
             load_date=load_date,
             resume_load_ids=resume_load_ids,
+        )
+
+    def resume_with_lease_guard(
+        self,
+        resume_load_ids: dict[str, str],
+        mode: str = "full",
+        load_date: Optional[datetime] = None,
+        lease_guard: Callable[[], None] | None = None,
+    ) -> Dict[str, Dict]:
+        return self._job.run(
+            mode=mode,
+            load_date=load_date,
+            resume_load_ids=resume_load_ids,
+            lease_guard=lease_guard,
         )
 
 

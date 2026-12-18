@@ -1126,6 +1126,7 @@ class SalesGoldJob:
         *,
         pipeline_snapshot_id: str,
         silver_result: Mapping[str, Any],
+        lease_guard: Callable[[], None] | None = None,
     ) -> dict[str, Any]:
         started_clock = time.perf_counter()
         gate = self.snapshot_gate.validate(silver_result)
@@ -1210,6 +1211,8 @@ class SalesGoldJob:
                     raise ValueError(
                         constraints.get("error_message", "Gold constraints failed")
                     )
+            if lease_guard is not None:
+                lease_guard()
             publication = self._publish_candidate(
                 prepared,
                 identity,
@@ -1217,6 +1220,7 @@ class SalesGoldJob:
                 constraints,
                 () if streaming else fact_batches,
                 fact_rows=fact_rows,
+                lease_guard=lease_guard,
             )
             for spec in GOLD_TABLE_SPECS:
                 table_results[spec.target_table] = self._table_result(
@@ -1449,7 +1453,15 @@ class SalesGoldJob:
         return frames, tuple(fact_batches)
 
     def _publish_candidate(
-        self, prepared, identity, report, constraints, fact_batches, *, fact_rows=None
+        self,
+        prepared,
+        identity,
+        report,
+        constraints,
+        fact_batches,
+        *,
+        fact_rows=None,
+        lease_guard=None,
     ):
         counts = {
             "fact_rows": (
@@ -1474,6 +1486,8 @@ class SalesGoldJob:
             "kpi_report": report.get("kpi_report", {}),
             "counts": counts,
         }
+        if lease_guard is not None:
+            lease_guard()
         try:
             return self.publisher.publish(prepared, **kwargs)
         except TypeError as exc:

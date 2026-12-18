@@ -8,7 +8,9 @@ from src.shared.security.log_redaction import redact_log_message
 def test_redaction_removes_secrets_and_credential_values():
     message = "password=warehouse-secret payload=customer-full-payload"
 
-    redacted = redact_log_message(message, ("warehouse-secret", "customer-full-payload"))
+    redacted = redact_log_message(
+        message, ("warehouse-secret", "customer-full-payload")
+    )
 
     assert "warehouse-secret" not in redacted
     assert "customer-full-payload" not in redacted
@@ -24,9 +26,7 @@ def test_postgres_connection_error_does_not_log_password(monkeypatch, caplog):
     )
 
     def fail_connect(**kwargs):
-        raise RuntimeError(
-            "password=warehouse-secret payload=customer-full-payload"
-        )
+        raise RuntimeError("password=warehouse-secret payload=customer-full-payload")
 
     monkeypatch.setattr(
         "src.shared.connectors.postgres_connector.psycopg2.connect", fail_connect

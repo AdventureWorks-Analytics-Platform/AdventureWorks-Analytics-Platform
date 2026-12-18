@@ -13,9 +13,13 @@ from scripts.transformation.silver.sales_silver_clean import (
 def test_clean_customer_enriches_individuals_from_person():
     customers = pd.DataFrame(
         {
-            "CustomerID": [1], "PersonID": [101], "StoreID": [None],
-            "TerritoryID": [1], "AccountNumber": ["AW000001"],
-            "_source_system": ["AdventureWorks2012"], "_load_date": ["2026-09-08"],
+            "CustomerID": [1],
+            "PersonID": [101],
+            "StoreID": [None],
+            "TerritoryID": [1],
+            "AccountNumber": ["AW000001"],
+            "_source_system": ["AdventureWorks2012"],
+            "_load_date": ["2026-09-08"],
         }
     )
     people = pd.DataFrame(
@@ -32,9 +36,13 @@ def test_clean_customer_enriches_individuals_from_person():
 def test_clean_customer_uses_account_number_for_store_customers():
     customers = pd.DataFrame(
         {
-            "CustomerID": [2], "PersonID": [None], "StoreID": [202],
-            "TerritoryID": [1], "AccountNumber": [" AW000202 "],
-            "_source_system": ["AdventureWorks2012"], "_load_date": ["2026-09-08"],
+            "CustomerID": [2],
+            "PersonID": [None],
+            "StoreID": [202],
+            "TerritoryID": [1],
+            "AccountNumber": [" AW000202 "],
+            "_source_system": ["AdventureWorks2012"],
+            "_load_date": ["2026-09-08"],
         }
     )
 
@@ -48,9 +56,13 @@ def test_clean_customer_uses_account_number_for_store_customers():
 def test_clean_customer_fails_closed_for_unresolved_individual():
     customers = pd.DataFrame(
         {
-            "CustomerID": [3], "PersonID": [303], "StoreID": [None],
-            "TerritoryID": [1], "AccountNumber": ["AW000303"],
-            "_source_system": ["AdventureWorks2012"], "_load_date": ["2026-09-08"],
+            "CustomerID": [3],
+            "PersonID": [303],
+            "StoreID": [None],
+            "TerritoryID": [1],
+            "AccountNumber": ["AW000303"],
+            "_source_system": ["AdventureWorks2012"],
+            "_load_date": ["2026-09-08"],
         }
     )
     people = pd.DataFrame(

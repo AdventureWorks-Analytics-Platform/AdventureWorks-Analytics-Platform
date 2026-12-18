@@ -1,16 +1,16 @@
 import pandas as pd
 import pytest
 
-from src.features.Sales_Performance.domain.bronze.bronze_validator import BronzeValidator
+from src.features.Sales_Performance.domain.bronze.bronze_validator import (
+    BronzeValidator,
+)
 from src.shared.ingestion.domain_bronze_job import DomainBronzeJob
 from src.shared.ingestion.ingestion_models import ExtractionBatch, TableSpec
 from src.shared.ingestion.staging_manager import StagingManager
 
 
 def _spec():
-    return TableSpec(
-        "Sales", "Customer", "bronze", "customer", "ID", ("ID",), "ID"
-    )
+    return TableSpec("Sales", "Customer", "bronze", "customer", "ID", ("ID",), "ID")
 
 
 def _valid_frame():
