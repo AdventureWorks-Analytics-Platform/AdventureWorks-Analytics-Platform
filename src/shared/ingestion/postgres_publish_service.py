@@ -1,3 +1,5 @@
+import hashlib
+import logging
 from uuid import uuid4
 
 import pandas as pd
@@ -8,6 +10,8 @@ from sqlalchemy.pool import StaticPool
 from src.core.settings import Settings, get_settings
 from src.shared.connectors.postgres_connector import PostgreSQLConnector
 from src.shared.ingestion.ingestion_models import TableSpec
+
+logger = logging.getLogger(__name__)
 
 
 class PostgresPublishService:
@@ -99,12 +103,26 @@ class PostgresSilverPublishService(PostgresPublishService):
     published_schema = "silver"
     pointer_table = "silver_current_pointer"
 
-    def begin_snapshot(self, source_snapshot_id: str) -> str:
-        candidate_schema = f"silver_v{source_snapshot_id.replace('-', '')}"
+    def begin_snapshot(
+        self, source_snapshot_id: str, run_id: str | None = None
+    ) -> str:
+        """Create the candidate schema for one Silver run attempt.
+
+        The name is ``silver_v<snapshot>_<run hash>`` so a rerun of a snapshot
+        that is already published never reuses (and later drops) the schema
+        the Silver pointer serves. It refuses to start if the name still
+        equals the current pointer target.
+        """
+        candidate_schema = silver_candidate_schema_name(source_snapshot_id, run_id)
         self._validate_identifier(candidate_schema)
         with PostgreSQLConnector(settings=self.settings) as connection:
             cursor = connection.connection.cursor()
             try:
+                if self._current_pointer_schema(cursor) == candidate_schema:
+                    raise SilverCandidateCollisionError(
+                        f"Silver candidate schema {candidate_schema} is the "
+                        "currently published Silver version; refusing to reuse it"
+                    )
                 cursor.execute(
                     sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(
                         sql.Identifier(candidate_schema)
@@ -118,9 +136,21 @@ class PostgresSilverPublishService(PostgresPublishService):
                 cursor.close()
         return candidate_schema
 
-    def finalize_snapshot(self, candidate_schema: str, source_snapshot_id: str) -> str:
-        self._validate_identifier(candidate_schema)
-        required = {
+    @staticmethod
+    def _current_pointer_schema(cursor, lock: bool = False) -> str | None:
+        """Return the schema the Silver pointer serves, or None if unpublished."""
+        cursor.execute("SELECT to_regclass('silver.silver_current_pointer')")
+        if cursor.fetchone()[0] is None:
+            return None
+        cursor.execute(
+            "SELECT candidate_schema FROM silver.silver_current_pointer "
+            "WHERE pointer_id = 1" + (" FOR SHARE" if lock else "")
+        )
+        row = cursor.fetchone()
+        return None if row is None else str(row[0])
+
+    required_tables = frozenset(
+        {
             "sales_order_header_clean",
             "sales_order_detail_clean",
             "customer_clean",
@@ -128,6 +158,70 @@ class PostgresSilverPublishService(PostgresPublishService):
             "product_clean",
             "sales_person_clean",
         }
+    )
+
+    def load_published_snapshot(self, source_snapshot_id: str) -> dict:
+        """Describe the published Silver version for ``source_snapshot_id``.
+
+        Used by a standalone Gold rerun (``--stage gold --source-snapshot-id``)
+        in place of an in-run Silver result. Raises SilverSnapshotUnavailable
+        when the Silver pointer does not serve that snapshot or the published
+        schema is incomplete.
+        """
+        if not source_snapshot_id:
+            raise SilverSnapshotUnavailable("source_snapshot_id is required")
+        with PostgreSQLConnector(settings=self.settings) as connection:
+            cursor = connection.connection.cursor()
+            try:
+                cursor.execute("SELECT to_regclass('silver.silver_current_pointer')")
+                if cursor.fetchone()[0] is None:
+                    raise SilverSnapshotUnavailable("Silver has never been published")
+                cursor.execute(
+                    "SELECT candidate_schema, source_snapshot_id, published_at "
+                    "FROM silver.silver_current_pointer WHERE pointer_id = 1"
+                )
+                pointer = cursor.fetchone()
+                if pointer is None:
+                    raise SilverSnapshotUnavailable("Silver has never been published")
+                candidate_schema, pointer_snapshot, published_at = pointer
+                if pointer_snapshot != source_snapshot_id:
+                    raise SilverSnapshotUnavailable(
+                        f"published Silver serves snapshot {pointer_snapshot!r}, "
+                        f"not {source_snapshot_id!r}"
+                    )
+                cursor.execute(
+                    "SELECT table_name FROM information_schema.tables "
+                    "WHERE table_schema = %s AND table_type = 'BASE TABLE'",
+                    (candidate_schema,),
+                )
+                present = {row[0] for row in cursor.fetchall()}
+            finally:
+                cursor.close()
+        missing = self.required_tables - present
+        if missing:
+            raise SilverSnapshotUnavailable(
+                f"published Silver schema {candidate_schema} is incomplete: "
+                f"{sorted(missing)}"
+            )
+        return {
+            "snapshot_id": source_snapshot_id,
+            "source_snapshot_id": source_snapshot_id,
+            "candidate_schema": candidate_schema,
+            "silver": {
+                table: {
+                    "status": "SUCCESS",
+                    "published": True,
+                    "source_snapshot_id": source_snapshot_id,
+                    "published_target": f"{candidate_schema}.{table}",
+                    "published_at": str(published_at),
+                }
+                for table in sorted(self.required_tables)
+            },
+        }
+
+    def finalize_snapshot(self, candidate_schema: str, source_snapshot_id: str) -> str:
+        self._validate_identifier(candidate_schema)
+        required = set(self.required_tables)
         with PostgreSQLConnector(settings=self.settings) as connection:
             cursor = connection.connection.cursor()
             try:
@@ -166,11 +260,26 @@ class PostgresSilverPublishService(PostgresPublishService):
                 cursor.close()
         return f"silver.{self.pointer_table}"
 
-    def cleanup_snapshot(self, candidate_schema: str) -> None:
+    def cleanup_snapshot(self, candidate_schema: str) -> bool:
+        """Drop a failed candidate schema; never the one the pointer serves.
+
+        Returns True when the schema was dropped and False when the drop was
+        refused because the Silver pointer references it.
+        """
         self._validate_identifier(candidate_schema)
         with PostgreSQLConnector(settings=self.settings) as connection:
             cursor = connection.connection.cursor()
             try:
+                # FOR SHARE blocks a concurrent pointer switch until the drop
+                # decision is committed.
+                if self._current_pointer_schema(cursor, lock=True) == candidate_schema:
+                    connection.connection.rollback()
+                    logger.warning(
+                        "Refusing to drop Silver schema %s: it is the current "
+                        "Silver pointer target",
+                        candidate_schema,
+                    )
+                    return False
                 cursor.execute(
                     sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(
                         sql.Identifier(candidate_schema)
@@ -182,6 +291,7 @@ class PostgresSilverPublishService(PostgresPublishService):
                 raise
             finally:
                 cursor.close()
+        return True
 
     def publish(
         self,
@@ -228,6 +338,42 @@ class PostgresSilverPublishService(PostgresPublishService):
             finally:
                 cursor.close()
         return f"{candidate_schema}.{target_table}"
+
+
+POSTGRES_IDENTIFIER_MAX_LENGTH = 63
+
+
+class SilverSnapshotUnavailable(ValueError):
+    """Raised when published Silver does not serve the requested snapshot."""
+
+
+class SilverCandidateCollisionError(ValueError):
+    """Raised when a Silver candidate name equals the published pointer target."""
+
+
+def silver_candidate_schema_name(
+    source_snapshot_id: str, run_id: str | None = None
+) -> str:
+    """Candidate schema for one Silver run of one source snapshot.
+
+    ``silver_v<snapshot without dashes>`` plus, when a run id is given, an
+    8-hex suffix derived from it. The suffix keeps reruns of the same snapshot
+    in separate schemas while staying under PostgreSQL's 63-char limit.
+    """
+    base = f"silver_v{source_snapshot_id.replace('-', '')}"
+    name = base
+    if run_id:
+        suffix = hashlib.sha256(run_id.encode("utf-8")).hexdigest()[:8]
+        name = f"{base}_{suffix}"
+    if len(name) > POSTGRES_IDENTIFIER_MAX_LENGTH:
+        # PostgreSQL would silently truncate the name (and cut the run
+        # suffix), so the schema created would not match the one recorded.
+        raise ValueError(
+            f"Silver candidate schema name {name!r} is {len(name)} chars; "
+            f"PostgreSQL allows at most {POSTGRES_IDENTIFIER_MAX_LENGTH}. Use a "
+            "shorter source snapshot id (e.g. a UUID)."
+        )
+    return name
 
 
 def build_silver_sql_dedup_kwargs(settings: Settings | None = None) -> dict:

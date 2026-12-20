@@ -9,11 +9,15 @@ from typing import Any, Mapping
 from src.core.settings import Settings, get_settings
 from src.shared.connectors.postgres_connector import PostgreSQLConnector
 from src.shared.ingestion.ingestion_models import utc_now
+from src.shared.ingestion.postgres_writer_lease import PostgresWriterLease
 
 
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 POINTER_TABLE = "gold_current_pointer"
 GOLD_POINTER_LOCK_KEY = "adventureworks_gold_current_pointer"
+WRITER_LEASE_NAME = PostgresWriterLease.lease_name
+LEGACY_TABLE_SUFFIX = "__legacy"
+DEFAULT_LOCK_TIMEOUT_SECONDS = 30
 
 
 class PostgresGoldPublicationError(RuntimeError):
@@ -48,6 +52,7 @@ class PostgresGoldPublishService:
         constraint_report: Mapping[str, Any] | None = None,
         kpi_report: Mapping[str, Any] | None = None,
         counts: Mapping[str, int] | None = None,
+        lease_owner_id: str | None = None,
     ) -> dict[str, Any]:
         candidate_schema = str(candidate.get("candidate_schema", ""))
         gold_version = str(candidate.get("gold_version", ""))
@@ -67,6 +72,16 @@ class PostgresGoldPublishService:
                         "SELECT pg_advisory_xact_lock(hashtext(%s))",
                         (GOLD_POINTER_LOCK_KEY,),
                     )
+                    # Bound waits for the ACCESS EXCLUSIVE locks below (view
+                    # swap, legacy rename) so a long BI read cannot queue all
+                    # consumers behind the publish; on timeout the whole
+                    # transaction rolls back and the old version keeps serving.
+                    cursor.execute(
+                        "SET LOCAL lock_timeout = "
+                        f"'{self._lock_timeout_ms()}ms'"
+                    )
+                    if lease_owner_id is not None:
+                        self._assert_lease_owned(cursor, lease_owner_id)
                     self._ensure_pointer_table(cursor)
                     self._ensure_audit_table(cursor)
                     previous = self._current_pointer(cursor)
@@ -105,6 +120,9 @@ class PostgresGoldPublishService:
                         gold_run_id=gold_run_id,
                         previous_version=previous["gold_version"] if previous else None,
                     )
+                    # Consumers (Power BI, validators) read gold.<table>; the
+                    # views move with the pointer in the same transaction.
+                    self._refresh_consumer_views(cursor, candidate_schema)
                     audit_id = self._write_publication_audit(
                         cursor,
                         candidate=candidate,
@@ -360,6 +378,108 @@ class PostgresGoldPublishService:
                 utc_now(),
             ),
         )
+
+    @staticmethod
+    def _assert_lease_owned(cursor, lease_owner_id: str) -> None:
+        """Fencing check: only the live writer-lease owner may publish.
+
+        FOR SHARE holds the lease row until this transaction commits, so a
+        takeover cannot complete between the check and the pointer switch.
+        """
+        cursor.execute(
+            """
+            SELECT owner_id
+            FROM bronze.pipeline_writer_lease
+            WHERE lease_name = %s
+              AND owner_id = %s
+              AND expires_at > clock_timestamp()
+            FOR SHARE
+            """,
+            (WRITER_LEASE_NAME, lease_owner_id),
+        )
+        if cursor.fetchone() is None:
+            raise PostgresGoldPublicationError(
+                f"writer lease is not held by {lease_owner_id!r}; refusing to "
+                "publish Gold"
+            )
+
+    def _refresh_consumer_views(self, cursor, candidate_schema: str) -> None:
+        """Point stable ``gold.<table>`` views at the published version.
+
+        Migration of the legacy physical tables created by
+        ``03_create_gold_schema.sql``: the first publish renames a base table
+        ``gold.<table>`` to ``gold.<table>__legacy`` (kept, never dropped) and
+        replaces it with a view. Later publishes drop and recreate the view
+        (``CREATE OR REPLACE VIEW`` cannot change column types, names or
+        order). Any other relation kind under that name stops the publish
+        (rolled back). Readers never see a missing view: the drop and create
+        commit together with the pointer switch.
+        """
+        read_role = self._consumer_read_role()
+        for table in sorted(self.required_tables):
+            self._validate_identifier(table)
+            cursor.execute(
+                """
+                SELECT c.relkind
+                FROM pg_catalog.pg_class AS c
+                JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+                WHERE n.nspname = 'gold' AND c.relname = %s
+                """,
+                (table,),
+            )
+            row = cursor.fetchone()
+            kind = row[0] if row is not None else None
+            if kind in ("r", "p"):
+                legacy_name = f"{table}{LEGACY_TABLE_SUFFIX}"
+                cursor.execute(
+                    "SELECT to_regclass(%s)", (f"gold.{legacy_name}",)
+                )
+                if cursor.fetchone()[0] is not None:
+                    raise PostgresGoldPublicationError(
+                        f"cannot migrate gold.{table}: gold.{legacy_name} "
+                        "already exists"
+                    )
+                cursor.execute(
+                    f'ALTER TABLE gold."{table}" RENAME TO "{legacy_name}"'
+                )
+            elif kind not in (None, "v"):
+                raise PostgresGoldPublicationError(
+                    f"gold.{table} exists as relation kind {kind!r}; expected a "
+                    "view or the legacy base table"
+                )
+            if kind == "v":
+                # No CASCADE: a user-made view depending on gold.<table>
+                # makes the publish fail (rolled back) instead of vanishing.
+                cursor.execute(f'DROP VIEW IF EXISTS gold."{table}"')
+            cursor.execute(
+                f'CREATE VIEW gold."{table}" AS '
+                f'SELECT * FROM "{candidate_schema}"."{table}"'
+            )
+            if read_role is not None:
+                cursor.execute(f'GRANT SELECT ON gold."{table}" TO "{read_role}"')
+
+    def _lock_timeout_ms(self) -> int:
+        seconds = getattr(
+            self.settings,
+            "gold_publish_lock_timeout_seconds",
+            DEFAULT_LOCK_TIMEOUT_SECONDS,
+        )
+        milliseconds = int(float(seconds) * 1000)
+        if milliseconds <= 0:
+            raise PostgresGoldPublicationError(
+                "gold_publish_lock_timeout_seconds must be positive"
+            )
+        return milliseconds
+
+    def _consumer_read_role(self) -> str | None:
+        role = getattr(self.settings, "gold_consumer_read_role", None)
+        if not role:
+            return None
+        if not _IDENTIFIER.fullmatch(role):
+            raise PostgresGoldPublicationError(
+                f"unsafe gold_consumer_read_role: {role!r}"
+            )
+        return role
 
     @staticmethod
     def _validate_identifier(identifier: str) -> None:

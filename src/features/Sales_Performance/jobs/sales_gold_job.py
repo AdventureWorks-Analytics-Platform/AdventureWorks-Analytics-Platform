@@ -1108,6 +1108,7 @@ class SalesGoldJob:
         fact_batch_reader: Callable[..., Any] | None = None,
         fact_batch_writer: Callable[..., Any] | None = None,
         checkpoint_manager: Any | None = None,
+        silver_snapshot_loader: Callable[[str], Mapping[str, Any]] | None = None,
     ):
         self.settings = settings or get_settings()
         self.reader = reader
@@ -1120,19 +1121,60 @@ class SalesGoldJob:
         self.fact_batch_reader = fact_batch_reader
         self.fact_batch_writer = fact_batch_writer
         self.checkpoint_manager = checkpoint_manager
+        self.silver_snapshot_loader = silver_snapshot_loader
+
+    @staticmethod
+    def _requested_snapshot_id(
+        silver_result: Mapping[str, Any] | None, source_snapshot_id: str | None
+    ) -> str:
+        if source_snapshot_id:
+            return str(source_snapshot_id)
+        if isinstance(silver_result, Mapping):
+            value = silver_result.get("source_snapshot_id") or silver_result.get(
+                "snapshot_id"
+            )
+            if value:
+                return str(value)
+        return ""
+
+    def _resolve_silver_result(
+        self,
+        silver_result: Mapping[str, Any] | None,
+        source_snapshot_id: str | None,
+    ) -> Mapping[str, Any]:
+        """Use the in-run Silver result, or load published Silver metadata.
+
+        A standalone Gold rerun has no in-memory Silver result; it must read
+        the published Silver pointer for the requested snapshot instead.
+        """
+        if silver_result is not None:
+            return silver_result
+        if not source_snapshot_id:
+            raise SilverSnapshotError(
+                "Gold requires either a Silver result or a source_snapshot_id"
+            )
+        if self.silver_snapshot_loader is None:
+            raise SilverSnapshotError(
+                "standalone Gold requires a Silver snapshot loader to read the "
+                "published Silver metadata"
+            )
+        return self.silver_snapshot_loader(source_snapshot_id)
 
     def run(
         self,
         *,
         pipeline_snapshot_id: str,
-        silver_result: Mapping[str, Any],
+        silver_result: Mapping[str, Any] | None = None,
         lease_guard: Callable[[], None] | None = None,
+        source_snapshot_id: str | None = None,
+        lease_owner_id: str | None = None,
     ) -> dict[str, Any]:
         started_clock = time.perf_counter()
-        gate = self.snapshot_gate.validate(silver_result)
-        source_snapshot_id = gate["source_snapshot_id"]
+        # Identity is created before the Silver gate so that a gate failure is
+        # still reported as an audited FAILED Gold run (never a bare crash).
         identity = GoldExecutionIdentity.create(
-            pipeline_snapshot_id, source_snapshot_id
+            pipeline_snapshot_id,
+            self._requested_snapshot_id(silver_result, source_snapshot_id),
         )
         emit_event(
             logger,
@@ -1160,6 +1202,13 @@ class SalesGoldJob:
                     "finalize_streaming",
                 )
             )
+            resolved_silver = self._resolve_silver_result(
+                silver_result, source_snapshot_id
+            )
+            gate = self.snapshot_gate.validate(
+                resolved_silver, identity.source_snapshot_id or None
+            )
+            gated_snapshot_id: str = str(gate["source_snapshot_id"])
             fact_rows = None
             for spec in GOLD_TABLE_SPECS:
                 emit_event(
@@ -1173,12 +1222,12 @@ class SalesGoldJob:
                     target_table=spec.target_table,
                 )
             if streaming:
-                frames = self._build_dimension_frames(source_snapshot_id)
+                frames = self._build_dimension_frames(gated_snapshot_id)
                 prepared = self.publisher.prepare_streaming(
                     frames, identity, GOLD_TABLE_SPECS
                 )
                 fact_rows = self._write_fact_batches(
-                    source_snapshot_id, identity, prepared
+                    gated_snapshot_id, identity, prepared
                 )
                 report = dict(
                     self.publisher.validate_candidate(
@@ -1188,7 +1237,9 @@ class SalesGoldJob:
                 report["gold_run_id"] = identity.gold_run_id
                 report["source_snapshot_id"] = identity.source_snapshot_id
             else:
-                frames, fact_batches = self._build_frames(source_snapshot_id, identity)
+                frames, fact_batches = self._build_frames(
+                    gated_snapshot_id, identity
+                )
                 report = dict(self.validator(frames, GOLD_TABLE_SPECS, identity))
             if not report.get("validation_passed", False):
                 message = report.get("error_message")
@@ -1221,6 +1272,7 @@ class SalesGoldJob:
                 () if streaming else fact_batches,
                 fact_rows=fact_rows,
                 lease_guard=lease_guard,
+                lease_owner_id=lease_owner_id,
             )
             for spec in GOLD_TABLE_SPECS:
                 table_results[spec.target_table] = self._table_result(
@@ -1462,6 +1514,7 @@ class SalesGoldJob:
         *,
         fact_rows=None,
         lease_guard=None,
+        lease_owner_id=None,
     ):
         counts = {
             "fact_rows": (
@@ -1486,6 +1539,10 @@ class SalesGoldJob:
             "kpi_report": report.get("kpi_report", {}),
             "counts": counts,
         }
+        if lease_owner_id is not None:
+            # Fencing token: the publisher re-checks lease ownership inside
+            # the publish transaction.
+            kwargs["lease_owner_id"] = lease_owner_id
         if lease_guard is not None:
             lease_guard()
         try:
@@ -1493,6 +1550,12 @@ class SalesGoldJob:
         except TypeError as exc:
             if "unexpected keyword" not in str(exc):
                 raise
+            if lease_owner_id is not None:
+                # Fail closed: never republish without the fencing token.
+                raise GoldPublicationError(
+                    "Gold publisher does not accept the writer-lease fencing "
+                    f"token (lease_owner_id); refusing to publish: {exc}"
+                ) from exc
             return self.publisher.publish(prepared, identity)
 
     @staticmethod

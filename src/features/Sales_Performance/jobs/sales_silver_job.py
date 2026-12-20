@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import logging
 import time
@@ -990,11 +991,20 @@ class SilverTransformationJob:
             frames["bronze.person"] = None
         return frames
 
+    def _begin_snapshot(self, source_snapshot_id: str, run_id: str) -> str:
+        """Open a Silver candidate schema unique to this run attempt."""
+        begin = self.publish_service.begin_snapshot  # type: ignore[union-attr]
+        parameters = inspect.signature(begin).parameters
+        if "run_id" in parameters:
+            return begin(source_snapshot_id, run_id=run_id)
+        return begin(source_snapshot_id)
+
     def run(
         self,
         run_id: str | None = None,
         load_id: str | None = None,
         lease_guard: Callable[[], None] | None = None,
+        source_snapshot_id: str | None = None,
     ) -> dict[str, dict[str, object]]:
         self._validate_execution_order()
         self._validate_required_dependencies()
@@ -1005,6 +1015,11 @@ class SilverTransformationJob:
         identity = ExecutionIdentity.create()
         resolved_run_id = run_id or identity.run_id
         resolved_load_id = load_id or identity.load_id
+        # The Bronze snapshot this run reads. It is kept distinct from the
+        # Silver run/load identity so that a rerun of the same snapshot gets a
+        # fresh run id (and a fresh candidate schema). Legacy callers that only
+        # pass run_id keep the old behaviour (snapshot id == run id).
+        resolved_source_snapshot_id = source_snapshot_id or resolved_run_id
         run_started_clock = time.perf_counter()
         emit_event(
             logger,
@@ -1019,7 +1034,9 @@ class SilverTransformationJob:
             self.publish_service, "begin_snapshot"
         )
         if snapshot_started and self.publish_service is not None:
-            candidate_schema = self.publish_service.begin_snapshot(resolved_run_id)
+            candidate_schema = self._begin_snapshot(
+                resolved_source_snapshot_id, resolved_run_id
+            )
 
         for spec in self.table_specs:
             table_started_at = utc_now()
@@ -1074,6 +1091,7 @@ class SilverTransformationJob:
                         error_message,
                     )
                 )
+                result["source_snapshot_id"] = resolved_source_snapshot_id
                 succeeded = status in self.allowed_silver_statuses
                 emit_event(
                     logger,
@@ -1145,7 +1163,7 @@ class SilverTransformationJob:
                         silver_chunks.append(silver_chunk)
                     staged_silver_chunk = silver_chunk.copy()
                     if not staged_silver_chunk.empty:
-                        staged_silver_chunk["source_snapshot_id"] = resolved_run_id
+                        staged_silver_chunk["source_snapshot_id"] = resolved_source_snapshot_id
                     _, attempts = self._commit_staged_batch(
                         staging.name,
                         bronze_chunk,
@@ -1281,12 +1299,12 @@ class SilverTransformationJob:
                         self.dedup_service, "set_source_snapshot_id", None
                     )
                     if callable(set_snapshot_id):
-                        set_snapshot_id(staging.name, resolved_run_id)
+                        set_snapshot_id(staging.name, resolved_source_snapshot_id)
                     silver_frame = None
                 else:
                     silver_frame = self.staging_reader(staging.name)
                     if not silver_frame.empty:
-                        silver_frame["source_snapshot_id"] = resolved_run_id
+                        silver_frame["source_snapshot_id"] = resolved_source_snapshot_id
                     validation_report = None
             else:
                 if silver_chunks:
@@ -1327,7 +1345,7 @@ class SilverTransformationJob:
                     silver_frame, spec
                 )
                 if not silver_frame.empty:
-                    silver_frame["source_snapshot_id"] = resolved_run_id
+                    silver_frame["source_snapshot_id"] = resolved_source_snapshot_id
                 self._rewrite_staged_content(silver_frame, staging.name)
                 validation_report = None
             if validation_report is None:
@@ -1487,7 +1505,7 @@ class SilverTransformationJob:
                 if lease_guard is not None:
                     lease_guard()
                 self.publish_service.finalize_snapshot(
-                    candidate_schema, resolved_run_id
+                    candidate_schema, resolved_source_snapshot_id
                 )
             else:
                 self.publish_service.cleanup_snapshot(candidate_schema)

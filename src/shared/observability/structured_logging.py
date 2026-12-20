@@ -34,6 +34,7 @@ _EVENT_FIELDS = frozenset(
         "failed_stage",
         "error_type",
         "snapshot_id",
+        "lease_owner_id",
         "source_snapshot_id",
         "gold_run_id",
         "gold_version",

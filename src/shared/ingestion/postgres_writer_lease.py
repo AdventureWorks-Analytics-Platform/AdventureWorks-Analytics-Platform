@@ -83,6 +83,8 @@ class PostgresWriterLease:
         )
 
     def renew(self, owner_id: str, pipeline_run_id: str | None = None) -> None:
+        """Extend a live lease. An expired lease is lost, even for the same
+        owner: it must be taken over with ``acquire`` instead."""
         self._validate_owner_id(owner_id)
         with PostgreSQLConnector(settings=self.settings) as connection:
             cursor = connection.execute_query(
@@ -92,6 +94,7 @@ class PostgresWriterLease:
                     heartbeat_at = CURRENT_TIMESTAMP,
                     expires_at = CURRENT_TIMESTAMP + (%s * INTERVAL '1 second')
                 WHERE lease_name = %s AND owner_id = %s
+                  AND expires_at > clock_timestamp()
                 RETURNING owner_id
                 """,
                 (

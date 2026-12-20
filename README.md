@@ -150,7 +150,7 @@ Small dimension tables are read in full. `fact_sales` is read in stable-key batc
 - KPIs against the Silver baseline (default tolerance: 2%);
 - primary/foreign key constraints on the candidate schema.
 
-Gold does not write directly to the version currently serving consumers. A candidate is built in a separate schema/version, then the current pointer is updated atomically. If building, validation, constraints, KPIs, or publication fails, the previous Gold version continues serving data (fail-closed).
+Gold does not write directly to the version currently serving consumers. A candidate is built in a separate schema/version, then the current pointer is updated atomically. If building, validation, constraints, KPIs, or publication fails, the previous Gold version continues serving data (fail-closed). Consumers (Power BI, `validate_sales_kpis.py`, `validate_dashboard_metrics.py`) read the stable views `gold.dim_*` / `gold.fact_sales`; the publish transaction repoints those views to the new `gold_vNNN` schema together with the pointer. On the first publish, legacy physical tables with those names (from `03_create_gold_schema.sql`) are renamed to `gold.<table>__legacy` and kept. Each publish drops and recreates the views in the same transaction (column changes between versions do not block publication), with `lock_timeout` bounded by `GOLD_PUBLISH_LOCK_TIMEOUT_SECONDS` (default 30). Database roles: the pipeline role must own the legacy `gold.<table>` tables (needed for the one-time rename) and have CREATE on schema `gold`. Grants on the legacy tables stay with `gold.<table>__legacy`; the new views need `GRANT SELECT` for the BI role. Set `GOLD_CONSUMER_READ_ROLE=<role>` to have every publish grant it, or grant it by hand after the first publish.
 
 ---
 
@@ -232,7 +232,7 @@ flowchart TD
     M --> N[Silver staging + checkpoint]
     N --> O[Whole-table validation]
     O -->|fail| X4[FAILED Silver table]
-    O -->|pass| P[Promote 6 tables into silver_v<SNAPSHOT>]
+    O -->|pass| P[Promote 6 tables into silver_v<SNAPSHOT>_<RUN>]
     P --> P2[Validate complete candidate]
     P2 -->|pass| P3[Update silver current pointer]
     P2 -->|fail| X4b[Keep previous Silver pointer]
@@ -283,8 +283,9 @@ python -m src.app.cli --mode full --stage full --report logs/pipeline.json
 # Run Bronze only and write a Markdown report
 python -m src.app.cli --mode incremental --stage bronze --report logs/bronze.md --report-format markdown
 
-# Run Silver independently when Bronze data from a previous run is available (recovery)
-python -m src.app.cli --stage silver --recovery-snapshot logs/pipeline.json
+# Run Silver independently when Bronze data from a previous run is available (recovery).
+# Use the snapshot_id and lease_owner_id reported by the failed run.
+python -m src.app.cli --stage silver --recovery-snapshot-id <snapshot_id> --lease-owner-id <lease_owner_id>
 
 # Run Gold independently from a specific Silver snapshot
 python -m src.app.cli --stage gold --source-snapshot-id <snapshot_id>
@@ -293,7 +294,9 @@ python -m src.app.cli --stage gold --source-snapshot-id <snapshot_id>
 **Parameter descriptions:**
 
 - `--recovery-snapshot <file.json>`: Use this to rerun Silver without re-extracting Bronze. Pass the JSON report from the previous Bronze run; the pipeline reads its `snapshot_id` to determine which Bronze data to use.
-- `--source-snapshot-id <id>`: Use this when running Gold independently. Specify the `snapshot_id` of the published Silver data that Gold should read.
+- `--recovery-snapshot-id <id>` + `--lease-owner-id <owner>`: snapshot recovery. Every run report contains `lease_owner_id`; the Bronze snapshot manifest (`bronze.pipeline_snapshot_manifest.lease_owner_id`) stores the same value. A recovery run renews that lease while it is still live (an orchestrator holds it; it is not released at the end). If the lease was released or has expired, including an expired lease row left by the crashed run itself, the recovery run takes it over with the same owner id and releases it at the end (it fails with `failed_stage=lock` if another live owner holds it). Recovery without `--lease-owner-id` fails with `failed_stage=configuration`.
+- `--source-snapshot-id <id>`: Use this when running Gold independently. Specify the `snapshot_id` of the published Silver data that Gold should read. Gold reads the published Silver metadata (`silver.silver_current_pointer`); if the pointer does not serve that snapshot, Gold returns an audited `FAILED` result instead of crashing.
+- Each Silver run gets its own `run_id`/`load_id` and candidate schema `silver_v<snapshot>_<run hash>`; the source snapshot is stored separately as `source_snapshot_id`. Rerunning Silver for a published snapshot therefore never reuses or drops the schema the Silver pointer serves, and failure cleanup refuses to drop the pointer's schema.
 
 **Result status meanings:**
 

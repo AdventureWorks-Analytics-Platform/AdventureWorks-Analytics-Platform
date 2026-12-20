@@ -1,3 +1,8 @@
+-- LEGACY (pre-Phase 4D). The canonical pipeline builds Gold in versioned
+-- gold_vNNN schemas and exposes them through views gold.dim_* / gold.fact_sales
+-- (see PostgresGoldPublishService). The first publish renames these base tables
+-- to gold.<table>__legacy. Do not run this file after Gold has been published:
+-- the ALTER TABLE statements below fail on the views.
 CREATE TABLE IF NOT EXISTS gold.dim_customer (
     customer_id INTEGER PRIMARY KEY,
     customer_name VARCHAR(255),

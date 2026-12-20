@@ -192,8 +192,10 @@ class BronzeToSilverPipeline:
 
         if lease_guard is not None:
             lease_guard()
-        silver_result = self._run_silver(snapshot_id, lease_guard)
-        silver_identity = self._validate_silver_identity(silver_result, snapshot_id)
+        silver_result, expected_ids = self._run_silver(snapshot_id, lease_guard)
+        silver_identity = self._validate_silver_identity(
+            silver_result, snapshot_id, expected_ids
+        )
         silver_ok = (
             self._silver_succeeded(silver_result)
             and silver_identity["status"] == "SUCCESS"
@@ -284,14 +286,26 @@ class BronzeToSilverPipeline:
         return run(*args, **kwargs)
 
     def _run_silver(self, snapshot_id, lease_guard=None):
+        """Run Silver for one Bronze snapshot.
+
+        Returns ``(silver_result, expected_ids)``. When the Silver job accepts
+        ``source_snapshot_id`` it gets a fresh run/load identity per attempt,
+        so a rerun of an already published snapshot never reuses the live
+        Silver candidate schema. Older jobs keep run_id = load_id = snapshot.
+        """
         run = self.silver_job.run
         parameters = inspect.signature(run).parameters
         if "run_id" in parameters and "load_id" in parameters:
-            kwargs = {"run_id": snapshot_id, "load_id": snapshot_id}
+            if "source_snapshot_id" in parameters:
+                expected_ids = {"run_id": str(uuid4()), "load_id": str(uuid4())}
+                kwargs = {**expected_ids, "source_snapshot_id": snapshot_id}
+            else:
+                expected_ids = {"run_id": snapshot_id, "load_id": snapshot_id}
+                kwargs = dict(expected_ids)
             if "lease_guard" in parameters:
                 kwargs["lease_guard"] = lease_guard
-            return run(**kwargs)
-        return run()
+            return run(**kwargs), expected_ids
+        return run(), {"run_id": snapshot_id, "load_id": snapshot_id}
 
     @staticmethod
     def _annotate_snapshot(bronze_result, snapshot_id):
@@ -309,7 +323,8 @@ class BronzeToSilverPipeline:
         return annotated
 
     @staticmethod
-    def _validate_silver_identity(silver_result, snapshot_id):
+    def _validate_silver_identity(silver_result, snapshot_id, expected_ids=None):
+        expected_ids = expected_ids or {"run_id": snapshot_id, "load_id": snapshot_id}
         failures = []
         if not isinstance(silver_result, dict):
             failures.append("Silver result is not a mapping")
@@ -326,15 +341,23 @@ class BronzeToSilverPipeline:
         if not results:
             failures.append("Silver returned no table results")
         for result in results:
-            if result.get("run_id") != snapshot_id:
+            if result.get("run_id") != expected_ids["run_id"]:
                 failures.append(
-                    f"Silver run_id mismatch: expected={snapshot_id}, "
+                    f"Silver run_id mismatch: expected={expected_ids['run_id']}, "
                     f"found={result.get('run_id')}"
                 )
-            if result.get("load_id") != snapshot_id:
+            if result.get("load_id") != expected_ids["load_id"]:
                 failures.append(
-                    f"Silver load_id mismatch: expected={snapshot_id}, "
+                    f"Silver load_id mismatch: expected={expected_ids['load_id']}, "
                     f"found={result.get('load_id')}"
+                )
+            if (
+                "source_snapshot_id" in result
+                and result.get("source_snapshot_id") != snapshot_id
+            ):
+                failures.append(
+                    f"Silver source_snapshot_id mismatch: expected={snapshot_id}, "
+                    f"found={result.get('source_snapshot_id')}"
                 )
         return {
             "status": "SUCCESS" if not failures else "FAILED",

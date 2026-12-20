@@ -12,6 +12,7 @@ from src.shared.observability.structured_logging import emit_event
 from src.shared.ingestion.postgres_writer_lease import (
     PostgresWriterLease,
     WriterLeaseError,
+    WriterLeaseLostError,
 )
 
 
@@ -60,32 +61,56 @@ class PipelineRunner:
         started_at = datetime.now(timezone.utc)
         started_clock = self.clock()
         owner_id = str(uuid4()) if lease_owner_id is None else lease_owner_id
-        local_owner = lease_owner_id is None
+        recovery = recovery_snapshot is not None or recovery_snapshot_id is not None
         requested_stages = ["bronze", "silver"] if stage == "full" else [stage]
         if stage == "full" and self.gold_pipeline is not None:
             requested_stages.append("gold")
+        if recovery and lease_owner_id is None:
+            # The snapshot manifest is bound to the writer that built Bronze;
+            # a fresh owner id can never match it.
+            return self._with_lease_owner(
+                self._result(
+                    str(uuid4()),
+                    mode,
+                    requested_stages,
+                    started_at,
+                    started_clock,
+                    health={"status": "not_checked"},
+                    bootstrap=None,
+                    pipeline=None,
+                    gold=None,
+                    failed_stage="configuration",
+                    status="FAILED",
+                    error=(
+                        "snapshot recovery requires --lease-owner-id: use the "
+                        "lease_owner_id reported by the failed run (or "
+                        "bronze.pipeline_snapshot_manifest.lease_owner_id)"
+                    ),
+                ),
+                None,
+            )
         try:
-            if local_owner:
-                self.writer_lease.acquire(owner_id)
-            else:
-                self.writer_lease.renew(owner_id)
+            release_on_exit = self._take_lease(owner_id, lease_owner_id, recovery)
         except Exception as exc:
             # Lease conflicts and an unreachable lease store (for example
             # PostgreSQL down) must both produce a structured FAILED result
             # instead of crashing the runner before any report is written.
-            return self._result(
-                str(uuid4()),
-                mode,
-                requested_stages,
-                started_at,
-                started_clock,
-                health={"status": "not_checked"},
-                bootstrap=None,
-                pipeline=None,
-                gold=None,
-                failed_stage="lock",
-                status="FAILED",
-                error=str(exc),
+            return self._with_lease_owner(
+                self._result(
+                    str(uuid4()),
+                    mode,
+                    requested_stages,
+                    started_at,
+                    started_clock,
+                    health={"status": "not_checked"},
+                    bootstrap=None,
+                    pipeline=None,
+                    gold=None,
+                    failed_stage="lock",
+                    status="FAILED",
+                    error=str(exc),
+                ),
+                owner_id,
             )
 
         heartbeat = self.writer_lease.start_heartbeat(owner_id)
@@ -101,23 +126,74 @@ class PipelineRunner:
                 owner_id,
                 heartbeat.assert_owned,
             )
+            self._with_lease_owner(result, owner_id)
             heartbeat.stop()
             heartbeat.assert_owned()
         except Exception as run_error:
             heartbeat.stop()
-            if local_owner:
+            if release_on_exit:
                 try:
                     self.writer_lease.release(owner_id)
                 except Exception as release_error:
                     raise RuntimeError(
                         f"pipeline failed ({run_error}) and its writer lease "
-                        f"could not be released: {release_error}"
+                        f"{owner_id!r} could not be released: {release_error}"
                     ) from release_error
             raise
 
-        if local_owner and not self.writer_lease.release(owner_id):
+        if release_on_exit and not self.writer_lease.release(owner_id):
             raise WriterLeaseError(
                 f"pipeline writer lease for {owner_id!r} disappeared before release"
+            )
+        return result
+
+    def _take_lease(
+        self, owner_id: str, external_owner_id: str | None, recovery: bool
+    ) -> bool:
+        """Acquire or reuse the writer lease; return True if this run owns its
+        release.
+
+        - No external owner: acquire a fresh lease, release it at the end.
+        - External owner (orchestrator): renew it, never release it.
+        - Recovery run whose lease was released or has expired (including an
+          expired row still held by the same owner, e.g. after a crash):
+          renewing fails, so take the lease over with the same owner id
+          (acquire only succeeds when no other live owner holds it) and
+          release it at the end.
+        """
+        if external_owner_id is None:
+            self.writer_lease.acquire(owner_id)
+            return True
+        try:
+            self.writer_lease.renew(owner_id)
+            return False
+        except WriterLeaseLostError:
+            if not recovery:
+                raise
+        self.writer_lease.acquire(owner_id)
+        emit_event(
+            logging.getLogger(__name__),
+            logging.WARNING,
+            "lease.taken_over",
+            stage="lock",
+            lease_owner_id=owner_id,
+        )
+        return True
+
+    @staticmethod
+    def _with_lease_owner(result, owner_id):
+        """Report the writer-lease owner so a recovery run can reuse it."""
+        if isinstance(result, dict):
+            result["lease_owner_id"] = owner_id
+            emit_event(
+                logging.getLogger(__name__),
+                logging.INFO,
+                "pipeline.lease",
+                run_id=result.get("run_id"),
+                stage="lock",
+                lease_owner_id=owner_id,
+                snapshot_id=result.get("snapshot_id"),
+                status=result.get("status"),
             )
         return result
 
@@ -317,8 +393,10 @@ class PipelineRunner:
             gold = self._run_gold(
                 self.gold_pipeline,
                 source_snapshot_id or run_id,
-                pipeline or {"snapshot_id": source_snapshot_id},
+                pipeline,
                 lease_guard,
+                source_snapshot_id=source_snapshot_id,
+                lease_owner_id=lease_owner_id,
             )
             if gold.get("status") not in self.success_statuses:
                 return self._result(
@@ -428,7 +506,17 @@ class PipelineRunner:
         return "silver"
 
     @staticmethod
-    def _run_gold(gold_pipeline, pipeline_snapshot_id, pipeline, lease_guard=None):
+    def _run_gold(
+        gold_pipeline,
+        pipeline_snapshot_id,
+        pipeline,
+        lease_guard=None,
+        source_snapshot_id=None,
+        lease_owner_id=None,
+    ):
+        """Invoke Gold with the in-run Silver result, or for a standalone rerun
+        with the requested source snapshot so the job loads the published
+        Silver metadata itself (and audits any failure)."""
         run = gold_pipeline.run
         parameters = inspect.signature(run).parameters
         kwargs = {}
@@ -436,15 +524,23 @@ class PipelineRunner:
             parameter.kind == inspect.Parameter.VAR_KEYWORD
             for parameter in parameters.values()
         )
+        standalone = pipeline is None
         if "pipeline_snapshot_id" in parameters or accepts_any:
             kwargs["pipeline_snapshot_id"] = pipeline_snapshot_id
-        if "silver_result" in parameters or accepts_any:
+        if standalone and ("source_snapshot_id" in parameters or accepts_any):
+            kwargs["source_snapshot_id"] = source_snapshot_id
+        elif "silver_result" in parameters or accepts_any:
+            pipeline = pipeline or {"snapshot_id": source_snapshot_id}
             kwargs["silver_result"] = {
                 "snapshot_id": pipeline.get("snapshot_id"),
                 "silver": pipeline.get("silver", {}),
             }
         if "lease_guard" in parameters or accepts_any:
             kwargs["lease_guard"] = lease_guard
+        if lease_owner_id is not None and (
+            "lease_owner_id" in parameters or accepts_any
+        ):
+            kwargs["lease_owner_id"] = lease_owner_id
         return run(**kwargs) if kwargs else run()
 
     def _result(

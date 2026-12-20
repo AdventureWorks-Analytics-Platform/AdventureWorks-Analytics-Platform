@@ -16,6 +16,7 @@ from src.shared.ingestion.postgres_gold_constraint_service import (
 from src.shared.ingestion.postgres_gold_publish_service import (
     PostgresGoldPublishService,
 )
+from src.shared.ingestion.postgres_publish_service import PostgresSilverPublishService
 from src.features.Sales_Performance.jobs.sales_gold_job import (
     GOLD_TABLE_SPECS,
     FactBatch,
@@ -303,6 +304,9 @@ def _build_default_gold_job(settings=None) -> SalesGoldJob:
         constraint_manager=GoldConstraintManager(),
         publisher=_PostgresGoldPublisher(resolved),
         fact_batch_reader=reader.fact_batches,
+        silver_snapshot_loader=PostgresSilverPublishService(
+            resolved
+        ).load_published_snapshot,
     )
 
 

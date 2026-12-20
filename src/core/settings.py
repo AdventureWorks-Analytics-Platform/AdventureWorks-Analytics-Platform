@@ -45,6 +45,10 @@ class Settings(BaseSettings):
     bronze_stale_run_timeout_seconds: int = Field(default=7200, gt=0)
     pipeline_writer_lease_ttl_seconds: int = Field(default=900, gt=0)
     pipeline_writer_lease_heartbeat_seconds: int = Field(default=60, gt=0)
+    # Max wait for table/view locks in the Gold publish transaction.
+    gold_publish_lock_timeout_seconds: int = Field(default=30, gt=0)
+    # Optional BI/read-only role granted SELECT on the gold.<table> views.
+    gold_consumer_read_role: str | None = None
 
     @model_validator(mode="after")
     def validate_configuration(self):
@@ -113,6 +117,9 @@ class Settings(BaseSettings):
             ),
             "pipeline_writer_lease_heartbeat_seconds": (
                 self.pipeline_writer_lease_heartbeat_seconds
+            ),
+            "gold_publish_lock_timeout_seconds": (
+                self.gold_publish_lock_timeout_seconds
             ),
         }
 
