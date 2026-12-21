@@ -5,6 +5,7 @@ Only SQL Server is replaced: SalesExtractor yields generated rows.
 
 import os
 from datetime import datetime, timedelta
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -22,6 +23,11 @@ from src.core.settings import get_settings
 from src.features.Sales_Performance.domain.bronze.sales_extractor import SalesExtractor
 from src.shared.connectors.postgres_connector import PostgreSQLConnector
 from src.shared.ingestion.ingestion_models import ExtractionBatch
+from src.shared.ingestion.postgres_dbt_gold import next_gold_build, publish_gold_build
+from src.shared.ingestion.postgres_gold_publish_service import (
+    PostgresGoldPublicationError,
+    PostgresGoldPublishService,
+)
 from src.shared.ingestion.postgres_publish_service import PostgresSilverPublishService
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres_integration]
@@ -283,9 +289,9 @@ def differing_rows(pg, table, left, right):
     columns = pg.fetch_results(
         "SELECT column_name, bool_or(data_type = 'double precision') "
         "FROM information_schema.columns WHERE table_name = %s "
-        "AND table_schema IN (%s, %s) AND column_name <> 'source_snapshot_id' "
+        "AND table_schema IN (%s, %s) AND column_name <> ALL(%s) "
         "GROUP BY 1 ORDER BY 1",
-        (table, left, right),
+        (table, left, right, ["source_snapshot_id", "gold_version", "created_at"]),
     )
     names = ", ".join(
         f"{name}::double precision AS {name}" if is_float else name
@@ -323,3 +329,76 @@ def test_dbt_silver_matches_python_silver(settings, monkeypatch, tmp_path):
     failed = _dbt(settings, tmp_path, "build", "--selector", "silver")
     assert failed.returncode == 1
     assert "not_blank_customer_clean_customer_name" in failed.stdout
+
+
+GOLD = PostgresGoldPublishService.required_tables
+
+
+@pytest.mark.skipif(DBT is None, reason="dbt is not installed in .venv-dbt")
+def test_dbt_gold_matches_python_gold_and_swaps_safely(settings, monkeypatch, tmp_path):
+    monkeypatch.setattr(SalesExtractor, "iter_table_batches", _fake_batches)
+    assert _run(settings)["status"] == "SUCCESS"  # Python publishes gold_v001
+
+    def build(target, snapshot, *models):
+        variables = json.dumps({**target, "source_snapshot_id": snapshot})
+        select = ["--select", *(models or ["tag:silver", "tag:gold"])]
+        return _dbt(settings, tmp_path, "build", *select, "--vars", variables)
+
+    def publish(target, snapshot, passed=True):
+        return publish_gold_build(
+            settings,
+            target,
+            gold_run_id=f"run-{snapshot}",
+            source_snapshot_id=snapshot,
+            validation_report={"validation_passed": passed},
+        )
+
+    def in_use():
+        with PostgreSQLConnector(settings=settings) as pg:
+            return pg.fetch_results(
+                "SELECT DISTINCT gold_version, source_snapshot_id, count(*) OVER () "
+                "FROM gold.fact_sales"
+            )
+
+    first = next_gold_build(settings)
+    assert first == {"gold_schema": "gold_a", "gold_version": "v002"}
+    built = build(first, "s1")
+    assert built.returncode == 0, built.stdout
+    with PostgreSQLConnector(settings=settings) as pg:
+        for table in sorted(GOLD):
+            assert differing_rows(pg, table, "gold_v001", "gold_a") == 0, table
+    with pytest.raises(PostgresGoldPublicationError, match="not a tested"):
+        publish(first, "s1", passed=False)
+    assert in_use()[0][0] == "v001"
+    publish(first, "s1")
+    assert in_use() == [("v002", "s1", 8)]
+
+    # The schema in use cannot be rebuilt, so its views cannot disappear.
+    refused = build(first, "s1", "tag:gold")
+    assert refused.returncode == 1 and "is the Gold in use" in refused.stdout
+    assert in_use() == [("v002", "s1", 8)]
+
+    # A failed build stays aside and cannot be published by mistake.
+    second = next_gold_build(settings)
+    assert second == {"gold_schema": "gold_b", "gold_version": "v003"}
+    with PostgreSQLConnector(settings=settings) as pg:
+        pg.execute_query("DELETE FROM silver.sales_order_header_clean")
+        pg.execute_query("CREATE SCHEMA gold_b")
+        for table in GOLD:
+            pg.execute_query(f"CREATE TABLE gold_b.{table} AS TABLE gold_a.{table}")
+    assert build(second, "s2", "tag:gold").returncode == 1
+    with pytest.raises(PostgresGoldPublicationError, match="is not from build v003"):
+        publish(second, "s2")
+    assert in_use() == [("v002", "s1", 8)]
+
+    built = build(second, "s2")
+    assert built.returncode == 0, built.stdout
+    publish(second, "s2")
+    assert in_use() == [("v003", "s2", 8)]
+    assert next_gold_build(settings)["gold_schema"] == "gold_a"
+    with PostgreSQLConnector(settings=settings) as pg:
+        assert _schemas(pg, "gold_") == ["gold_v001", "gold_a", "gold_b"]
+        # The previous version is still there to go back to.
+        assert pg.fetch_results(
+            "SELECT DISTINCT gold_version FROM gold_a.fact_sales"
+        ) == [("v002",)]

@@ -20,6 +20,12 @@ models:
       +schema: silver
       +tags: silver
       +materialized: table
+    gold:
+      # Two schemas take turns: one is in use, the other is rebuilt.
+      +schema: "{{ var('gold_schema', 'gold_a') }}"
+      +tags: gold
+      +materialized: table
+      +pre_hook: "{{ refuse_current_gold(this.schema) }}"
 
 snapshots:
   adventureworks_analytics:

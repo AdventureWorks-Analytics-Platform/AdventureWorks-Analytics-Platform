@@ -1,0 +1,20 @@
+version: 2
+
+# Primary and foreign keys are real constraints, added by each model.
+models:
+  - name: fact_sales
+    columns:
+      - name: order_date_id
+        data_tests: [not_null]
+      - name: customer_id
+        data_tests: [not_null]
+      - name: product_id
+        data_tests: [not_null]
+      - name: order_qty
+        data_tests: [not_null]
+      - name: unit_price
+        data_tests: [not_null]
+      - name: discount_amount
+        data_tests: [not_null]
+      - name: line_total
+        data_tests: [not_null]

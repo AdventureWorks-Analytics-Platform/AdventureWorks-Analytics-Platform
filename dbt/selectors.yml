@@ -1,5 +1,9 @@
 selectors:
   - name: silver
-    definition: "tag:silver"
+    definition:
+      method: tag
+      value: silver
+      # Leave out the tests that also read Gold, which may not exist yet.
+      indirect_selection: cautious
   - name: gold
     definition: "tag:gold"
