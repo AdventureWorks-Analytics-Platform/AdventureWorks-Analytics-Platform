@@ -216,6 +216,18 @@ class DomainBronzeJob:
                     started_at,
                 )
             )
+            # Batch audits reference this row, so it must exist before any batch.
+            self.audit_service.record_table_load(
+                TableLoadAudit(
+                    load_id=table_identity.load_id,
+                    run_id=table_identity.run_id,
+                    stage="bronze",
+                    source_table=spec.source_name,
+                    target_table=spec.target_name,
+                    status=IngestionStatus.STARTED,
+                    started_at=started_at,
+                )
+            )
             existing_frame = self._read_existing_staging(
                 staging.name, spec, is_resuming
             )
@@ -233,7 +245,16 @@ class DomainBronzeJob:
                 if resume_load_id
                 else 0
             )
-            for batch in self._iter_table_batches(spec, load_date, resume_after):
+            batches = iter(self._iter_table_batches(spec, load_date, resume_after))
+            while True:
+                try:
+                    batch = next(batches)
+                except StopIteration:
+                    break
+                except Exception as error:  # noqa: BLE001 - audited as a failed load
+                    success = False
+                    batch_error = error
+                    break
                 batch_started_clock = time.perf_counter()
                 effective_batch_number = batch.batch_number + prior_batch_count
                 if spec.ordering_key is None:
@@ -245,7 +266,7 @@ class DomainBronzeJob:
                     spec.ordering_key,
                     batch.lower_bound,
                     batch.upper_bound,
-                    load_date,
+                    table_identity.load_id,
                 )
                 content_hash = self._content_hash(batch.dataframe)
                 rows_read += batch.row_count
@@ -600,7 +621,7 @@ class DomainBronzeJob:
                 ) as error:  # noqa: BLE001 - result boundary records failure
                     error_type = type(error).__name__
                     error_message = str(error)
-            elif not batch_frames:
+            elif not batch_frames and (success or rows_read):
                 validation_report = {
                     "validation_passed": rows_read == 0,
                     "empty_source": rows_read == 0,

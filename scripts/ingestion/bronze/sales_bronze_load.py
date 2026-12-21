@@ -26,7 +26,7 @@ def main():
     )
     parser.add_argument(
         "--mode",
-        choices=["full", "incremental"],
+        choices=["full"],
         default="full",
         help="Extraction mode",
     )

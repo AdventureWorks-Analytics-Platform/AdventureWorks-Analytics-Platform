@@ -51,7 +51,7 @@ class PostgreSQLConnector(BaseConnector):
                 error_type=type(exc).__name__,
             )
             self.connection = None
-            return False
+            raise
 
     def disconnect(self):
         if self.connection is not None:

@@ -8,6 +8,7 @@ from typing import Any, Mapping
 
 import pandas as pd
 from psycopg2 import sql
+from psycopg2.extras import execute_values
 
 from src.core.settings import Settings, get_settings
 from src.shared.connectors.postgres_connector import PostgreSQLConnector
@@ -362,11 +363,10 @@ class PostgresGoldConstraintService:
         if frame is None or frame.empty:
             return
         columns = list(frame.columns)
-        statement = sql.SQL("INSERT INTO {}.{} ({}) VALUES ({})").format(
+        statement = sql.SQL("INSERT INTO {}.{} ({}) VALUES %s").format(
             sql.Identifier(schema),
             sql.Identifier(table),
             sql.SQL(", ").join(sql.Identifier(column) for column in columns),
-            sql.SQL(", ").join(sql.Placeholder() for _ in columns),
         )
         rows = []
         for row in frame.itertuples(index=False, name=None):
@@ -380,7 +380,7 @@ class PostgresGoldConstraintService:
                     for value in row
                 )
             )
-        cursor.executemany(statement, rows)
+        execute_values(cursor, statement, rows, page_size=1000)
 
     def _inspect_catalog(self, cursor, schema, specs) -> dict[str, Any]:
         type_rows = self._fetchall(

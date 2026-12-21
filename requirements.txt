@@ -8,12 +8,7 @@ pyodbc==5.2.0
 psycopg2-binary==2.9.10
 sqlalchemy==2.0.36
 
-# Data processing
-openpyxl==3.1.5
-pyarrow==18.1.0
-
 # Logging and utilities
-python-logging-loki==0.3.1
 pydantic==2.8.2
 pydantic-settings==2.4.0
 

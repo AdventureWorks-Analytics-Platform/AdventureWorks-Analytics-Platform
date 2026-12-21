@@ -1,5 +1,7 @@
 import logging
 
+import pytest
+
 from src.core.settings import Settings
 from src.shared.connectors.postgres_connector import PostgreSQLConnector
 from src.shared.security.log_redaction import redact_log_message
@@ -32,7 +34,8 @@ def test_postgres_connection_error_does_not_log_password(monkeypatch, caplog):
         "src.shared.connectors.postgres_connector.psycopg2.connect", fail_connect
     )
     with caplog.at_level(logging.ERROR):
-        assert PostgreSQLConnector(settings).connect() is False
+        with pytest.raises(RuntimeError):
+            PostgreSQLConnector(settings).connect()
 
     assert "warehouse-secret" not in caplog.text
     assert "customer-full-payload" not in caplog.text

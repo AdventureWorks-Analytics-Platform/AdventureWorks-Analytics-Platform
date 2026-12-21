@@ -40,5 +40,5 @@ class ProductionBronzeJob(DomainBronzeJob):
             quarantine_service=PostgresQuarantineService(settings),
             reconciliation_service=PostgresReconciliationService(settings),
             publish_service=PostgresPublishService(settings),
-            checkpoint_manager=PostgresCheckpointManager(),
+            checkpoint_manager=PostgresCheckpointManager(settings),
         )

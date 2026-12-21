@@ -11,7 +11,7 @@ from src.app.reporter import PipelineReporter
 
 class _Runner:
     def run(self, **kwargs):
-        assert kwargs["mode"] == "incremental"
+        assert kwargs["mode"] == "full"
         assert kwargs["stage"] == "bronze"
         return {
             "run_id": "run-1",
@@ -31,7 +31,7 @@ def test_cli_writes_json_report_and_returns_success(tmp_path):
     report = tmp_path / "report.json"
 
     code = main(
-        ["--mode", "incremental", "--stage", "bronze", "--report", str(report)],
+        ["--mode", "full", "--stage", "bronze", "--report", str(report)],
         app_factory=_App,
     )
 
@@ -103,7 +103,7 @@ def test_report_delivery_failure_is_non_success(tmp_path):
         main(
             [
                 "--mode",
-                "incremental",
+                "full",
                 "--stage",
                 "bronze",
                 "--report",

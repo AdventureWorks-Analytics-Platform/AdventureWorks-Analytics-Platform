@@ -148,7 +148,7 @@ def clean_customer(
             "_source_system": "_source_system",
             "_load_date": "_load_date",
         },
-    )
+    ).reset_index(drop=True)  # merge() below renumbers rows; keep the mask aligned
     individual_mask = result["person_id"].notna()
     result["customer_type"] = individual_mask.map(
         {True: "INDIVIDUAL", False: "STORE"}

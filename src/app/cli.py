@@ -24,7 +24,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Run the AdventureWorks analytics pipeline"
     )
-    parser.add_argument("--mode", choices=("full", "incremental"), default="full")
+    parser.add_argument("--mode", choices=("full",), default="full")
     parser.add_argument(
         "--stage", choices=("full", "bronze", "silver", "gold"), default="full"
     )

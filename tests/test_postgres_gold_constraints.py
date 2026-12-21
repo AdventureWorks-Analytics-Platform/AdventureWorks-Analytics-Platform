@@ -24,9 +24,6 @@ class _Cursor:
         if self.fail and "CREATE TABLE" in self.last_query:
             raise RuntimeError("ddl failed")
 
-    def executemany(self, query, rows):
-        self.calls.append(("executemany", str(query), list(rows)))
-
     def fetchall(self):
         if "information_schema.columns" in self.last_query:
             return [
@@ -83,7 +80,15 @@ def _candidate():
     )
 
 
-def test_postgres_adapter_executes_tables_data_pk_fk_and_catalog_inspection():
+def test_postgres_adapter_executes_tables_data_pk_fk_and_catalog_inspection(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        "src.shared.ingestion.postgres_gold_constraint_service.execute_values",
+        lambda cursor, query, rows, page_size: cursor.calls.append(
+            ("insert", str(query), list(rows))
+        ),
+    )
     service, connection = _service(_Cursor())
 
     report = service.create_and_verify(_candidate(), GOLD_TABLE_SPECS)
@@ -92,7 +97,7 @@ def test_postgres_adapter_executes_tables_data_pk_fk_and_catalog_inspection():
     assert connection.committed is True
     calls = connection.cursor_value.calls
     create_index = next(i for i, call in enumerate(calls) if "CREATE TABLE" in call[1])
-    insert_index = next(i for i, call in enumerate(calls) if call[0] == "executemany")
+    insert_index = next(i for i, call in enumerate(calls) if call[0] == "insert")
     pk_index = next(i for i, call in enumerate(calls) if "pk_" in call[1])
     fk_index = next(i for i, call in enumerate(calls) if "fk_" in call[1])
     assert create_index < insert_index < pk_index < fk_index

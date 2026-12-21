@@ -2,7 +2,7 @@ from src.core.settings import Settings, get_settings
 from src.shared.connectors.postgres_connector import PostgreSQLConnector
 
 
-PLATFORM_SCHEMA_VERSION = "5"
+PLATFORM_SCHEMA_VERSION = "6"
 
 
 def ensure_ingestion_schema(settings: Settings | None = None) -> dict[str, object]:
@@ -213,6 +213,15 @@ def ensure_ingestion_schema(settings: Settings | None = None) -> dict[str, objec
         )
         connection.execute_query(
             """
+            CREATE TABLE IF NOT EXISTS bronze.ingestion_checkpoint (
+                batch_id VARCHAR(128) PRIMARY KEY,
+                upper_bound TEXT NOT NULL,
+                committed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        connection.execute_query(
+            """
             INSERT INTO bronze.platform_schema_version (component, version)
             VALUES ('platform', %s)
             ON CONFLICT (component) DO UPDATE SET
@@ -223,7 +232,7 @@ def ensure_ingestion_schema(settings: Settings | None = None) -> dict[str, objec
         )
     return {
         "schema_version": PLATFORM_SCHEMA_VERSION,
-        "migration": "platform_metadata_v5",
+        "migration": "platform_metadata_v6",
         "objects": [
             "bronze",
             "silver",
@@ -240,5 +249,6 @@ def ensure_ingestion_schema(settings: Settings | None = None) -> dict[str, objec
             "bronze.batch_load_audit",
             "bronze.rejected_records",
             "bronze.ingestion_batch_registry",
+            "bronze.ingestion_checkpoint",
         ],
     }

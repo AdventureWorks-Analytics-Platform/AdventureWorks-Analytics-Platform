@@ -3,8 +3,7 @@ import pandas as pd
 from src.shared.connectors.sql_server_connector import SQLServerConnector
 
 connector = SQLServerConnector()
-if not connector.connect():
-    raise ConnectionError("Could not connect to SQL Server")
+connector.connect()
 
 connection = connector.connection
 if connection is None:

@@ -3,6 +3,8 @@ from typing import Any
 
 from sqlalchemy import text
 
+from src.core.settings import Settings
+
 
 @dataclass(frozen=True)
 class Checkpoint:
@@ -42,6 +44,9 @@ class CheckpointManager:
 
 class PostgresCheckpointManager:
     """Persist checkpoints using the transaction supplied by the data writer."""
+
+    def __init__(self, settings: Settings | None = None):
+        self.settings = settings
 
     def advance_in_transaction(
         self,
@@ -86,7 +91,7 @@ class PostgresCheckpointManager:
     def get(self, batch_id: str) -> Checkpoint | None:
         from src.shared.connectors.postgres_connector import PostgreSQLConnector
 
-        with PostgreSQLConnector() as connection:
+        with PostgreSQLConnector(settings=self.settings) as connection:
             rows = connection.fetch_results(
                 "SELECT batch_id, upper_bound FROM bronze.ingestion_checkpoint "
                 "WHERE batch_id = %s",

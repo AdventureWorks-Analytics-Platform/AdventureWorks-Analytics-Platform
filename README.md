@@ -281,7 +281,7 @@ Instead of `python main.py` (which runs the full pipeline with default settings)
 python -m src.app.cli --mode full --stage full --report logs/pipeline.json
 
 # Run Bronze only and write a Markdown report
-python -m src.app.cli --mode incremental --stage bronze --report logs/bronze.md --report-format markdown
+python -m src.app.cli --stage bronze --report logs/bronze.md --report-format markdown
 
 # Run Silver independently when Bronze data from a previous run is available (recovery).
 # Use the snapshot_id and lease_owner_id reported by the failed run.

@@ -17,7 +17,7 @@ Use `--report-format markdown` for an operator-readable report. Reports are writ
 - `bronze` runs only Bronze and produces a snapshot for later recovery.
 - `silver` requires `--recovery-snapshot-id` (or `--recovery-snapshot`) with an explicit `BRONZE_READY` snapshot, plus `--lease-owner-id` set to the `lease_owner_id` from the failed run's report (also stored in `bronze.pipeline_snapshot_manifest`).
 - `gold` requires `--source-snapshot-id`; it never discovers the latest Silver snapshot. It reads the published Silver pointer and fails (audited, `failed_stage=gold`) when the pointer serves a different snapshot.
-- `--mode` accepts `full` and `incremental`.
+- `--mode` accepts only `full`; incremental extraction is not implemented.
 - `--log-level` accepts `DEBUG`, `INFO`, `WARNING`, `ERROR`, and `CRITICAL`.
 - `--report-format` accepts `json` and `markdown`; JSON reports include `report_schema_version`.
 

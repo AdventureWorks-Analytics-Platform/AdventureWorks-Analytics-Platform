@@ -51,6 +51,21 @@ class PostgresPublishService:
                 if cursor.fetchone()[0] is None:
                     raise ValueError(f"staging table does not exist: {staging_table}")
 
+                # The report may describe in-memory rows; publish only what is stored.
+                cursor.execute(
+                    sql.SQL("SELECT COUNT(*) FROM {}.{}").format(
+                        sql.Identifier(self.staging_schema),
+                        sql.Identifier(staging_table),
+                    )
+                )
+                stored_count = int(cursor.fetchone()[0])
+                expected_count = validation_report.get("target_count", stored_count)
+                if stored_count != expected_count:
+                    raise ValueError(
+                        f"staging row count mismatch for {staging_table}: "
+                        f"validated={expected_count}, stored={stored_count}"
+                    )
+
                 cursor.execute(
                     "SELECT to_regclass(%s)",
                     (f"{self.published_schema}.{target_table}",),
@@ -103,9 +118,7 @@ class PostgresSilverPublishService(PostgresPublishService):
     published_schema = "silver"
     pointer_table = "silver_current_pointer"
 
-    def begin_snapshot(
-        self, source_snapshot_id: str, run_id: str | None = None
-    ) -> str:
+    def begin_snapshot(self, source_snapshot_id: str, run_id: str | None = None) -> str:
         """Create the candidate schema for one Silver run attempt.
 
         The name is ``silver_v<snapshot>_<run hash>`` so a rerun of a snapshot

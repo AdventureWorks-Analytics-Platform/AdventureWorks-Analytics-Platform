@@ -45,7 +45,7 @@ class PipelineRunner:
             else PostgresWriterLease(settings=settings)
         )
 
-    valid_modes = {"full", "incremental"}
+    valid_modes = {"full"}
     valid_stages = {"full", "bronze", "silver", "gold"}
     success_statuses = {"SUCCESS", "SUCCESS_WITH_REJECTIONS"}
 

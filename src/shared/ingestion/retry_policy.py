@@ -25,6 +25,10 @@ def classify_error(error: BaseException) -> str:
         "temporarily unavailable",
         "deadlock",
         "could not connect",
+        "connection refused",
+        "server closed the connection",
+        "connection has been closed",
+        "communication link failure",
     )
     return (
         ErrorClass.TRANSIENT

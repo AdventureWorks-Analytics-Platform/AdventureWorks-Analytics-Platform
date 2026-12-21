@@ -110,7 +110,7 @@ def test_bootstrap_can_retry_after_a_partial_setup_failure():
             raise RuntimeError("metadata migration interrupted")
         return {
             "schema_version": PLATFORM_SCHEMA_VERSION,
-            "migration": "platform_metadata_v5",
+            "migration": "platform_metadata_v6",
         }
 
     first = PlatformBootstrapJob(settings=object(), schema_ensurer=flaky_ensurer).run()

@@ -38,10 +38,16 @@ class SQLServerConnector(BaseConnector):
 
     def connect(self) -> bool:
         try:
+            # A named instance (HOST\NAME) resolves its own port.
+            server = (
+                self.host
+                if self.port == 1433 or "\\" in self.host
+                else f"{self.host},{self.port}"
+            )
             if self.use_windows_auth:
                 connection_string = (
                     f"Driver={{{self.driver}}};"
-                    f"Server={self.host};"
+                    f"Server={server};"
                     f"Database={self.database};"
                     f"Trusted_Connection=yes;"
                 )
@@ -78,7 +84,7 @@ class SQLServerConnector(BaseConnector):
                 error_type=type(exc).__name__,
             )
             self.connection = None
-            return False
+            raise
 
     def disconnect(self):
         if self.connection is not None:
