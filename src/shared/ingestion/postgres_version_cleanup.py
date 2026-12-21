@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 import psycopg2
 from psycopg2 import sql
@@ -15,12 +16,14 @@ logger = logging.getLogger(__name__)
 
 PREVIOUS_VERSIONS_TO_KEEP = 2
 FAILED_GOLD_RETENTION = "24 hours"
+HISTORY_RETENTION = "90 days"
 
 
 class PostgresVersionCleanup:
     """Keep the current and the newest previous Silver and Gold versions.
 
     Bronze is replaced in place; copies left by older releases are dropped.
+    Row history that stopped being valid longer than 90 days ago is deleted.
 
     Run it only while holding the pipeline writer lease. Every version is
     dropped in its own transaction and without CASCADE: one that another object
@@ -30,8 +33,8 @@ class PostgresVersionCleanup:
     def __init__(self, settings: Settings | None = None):
         self.settings = settings or get_settings()
 
-    def run(self) -> dict[str, list[str]]:
-        report: dict[str, list[str]] = {"dropped": [], "skipped": []}
+    def run(self) -> dict[str, Any]:
+        report: dict[str, Any] = {"dropped": [], "skipped": []}
         with PostgreSQLConnector(settings=self.settings) as pg:
             with pg.connection.cursor() as cursor:
                 tables = [("bronze", name) for name in self._old_bronze(cursor)]
@@ -45,7 +48,24 @@ class PostgresVersionCleanup:
                     )
                     names = [row[0] for row in cursor.fetchall()]
                     self._drop(cursor, report, schema, schema, names, whole=True)
+                report["history_rows_deleted"] = self._delete_old_history(cursor)
+                pg.connection.commit()
         return report
+
+    @staticmethod
+    def _delete_old_history(cursor) -> int:
+        cursor.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'history'")
+        deleted = 0
+        for (table,) in cursor.fetchall():
+            # A row still valid has no dbt_valid_to, so it never matches.
+            cursor.execute(
+                sql.SQL(
+                    "DELETE FROM {} WHERE dbt_valid_to < now() - %s::interval"
+                ).format(sql.Identifier("history", table)),
+                (HISTORY_RETENTION,),
+            )
+            deleted += cursor.rowcount
+        return deleted
 
     @staticmethod
     def _old_bronze(cursor) -> list[str]:

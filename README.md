@@ -28,7 +28,7 @@ In addition to the Bronze, Silver, and Gold layers, the system includes a **shar
 
 ## Local dbt setup (Windows)
 
-dbt is isolated from the Python ingestion environment to avoid dependency conflicts:
+The pipeline builds Silver and Gold with dbt, so `.venv-dbt` must exist before you run it. The pipeline passes its own PostgreSQL settings to dbt; the profile below is only needed to run dbt by hand. dbt is isolated from the Python ingestion environment to avoid dependency conflicts:
 
 ```powershell
 py -3.11 -m venv .venv-dbt
@@ -296,7 +296,9 @@ python -m src.app.cli --stage gold --source-snapshot-id <snapshot_id>
 - `--recovery-snapshot <file.json>`: Use this to rerun Silver without re-extracting Bronze. Pass the JSON report from the previous Bronze run; the pipeline reads its `snapshot_id` to determine which Bronze data to use.
 - `--recovery-snapshot-id <id>` + `--lease-owner-id <owner>`: snapshot recovery. Every run report contains `lease_owner_id`; the Bronze snapshot manifest (`bronze.pipeline_snapshot_manifest.lease_owner_id`) stores the same value. A recovery run renews that lease while it is still live (an orchestrator holds it; it is not released at the end). If the lease was released or has expired, including an expired lease row left by the crashed run itself, the recovery run takes it over with the same owner id and releases it at the end (it fails with `failed_stage=lock` if another live owner holds it). Recovery without `--lease-owner-id` fails with `failed_stage=configuration`.
 - `--source-snapshot-id <id>`: Use this when running Gold independently. Specify the `snapshot_id` of the published Silver data that Gold should read. Gold reads the published Silver metadata (`silver.silver_current_pointer`); if the pointer does not serve that snapshot, Gold returns an audited `FAILED` result instead of crashing.
-- Each Silver run gets its own `run_id`/`load_id` and candidate schema `silver_v<snapshot>_<run hash>`; the source snapshot is stored separately as `source_snapshot_id`. Rerunning Silver for a published snapshot therefore never reuses or drops the schema the Silver pointer serves, and failure cleanup refuses to drop the pointer's schema.
+- Silver is rebuilt in place in the `silver` schema, in the same dbt run that records Bronze row history in the `history` schema. If a dbt test fails, the pipeline stops before Gold; Silver may then hold the failed data, while Gold keeps serving the last good version.
+- Gold is built in `gold_a` or `gold_b`, whichever is not in use, and the `gold.*` views switch to it once its tests pass. The other schema keeps the previous version until the next build.
+- Every dbt build is recorded in `bronze.dbt_candidate_validation`. History rows that stopped being valid more than 90 days ago are deleted after each successful run.
 
 **Result status meanings:**
 

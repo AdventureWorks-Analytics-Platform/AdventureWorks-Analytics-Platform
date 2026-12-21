@@ -3,12 +3,7 @@
 Only SQL Server is replaced: SalesExtractor yields generated rows.
 """
 
-import os
 from datetime import datetime, timedelta
-import json
-from pathlib import Path
-import shutil
-import subprocess
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -18,10 +13,13 @@ import pytest
 
 from scripts.transformation.silver import validate_silver
 from scripts.warehouse.postgres.gold import validate_sales_kpis
+from scripts.warehouse.postgres.gold.sales_gold_load import _build_default_gold_job
 from src.app.app import App
+from src.app.bronze_to_silver_pipeline import BronzeToSilverPipeline
 from src.core.settings import get_settings
 from src.features.Sales_Performance.domain.bronze.sales_extractor import SalesExtractor
 from src.shared.connectors.postgres_connector import PostgreSQLConnector
+from src.shared.ingestion.dbt_jobs import dbt_executable, run_dbt
 from src.shared.ingestion.ingestion_models import ExtractionBatch
 from src.shared.ingestion.postgres_dbt_gold import next_gold_build, publish_gold_build
 from src.shared.ingestion.postgres_gold_publish_service import (
@@ -137,11 +135,21 @@ def settings():
         admin.close()
 
 
-def _run(settings, stage="full"):
+def _app(settings):
     health = SimpleNamespace(check_all=lambda: {"status": "ok"})
-    return App(health_service=health, settings=settings).pipeline_runner.run(
-        stage=stage
-    )
+    return App(health_service=health, settings=settings)
+
+
+def _run(settings, stage="full", **options):
+    return _app(settings).pipeline_runner.run(stage=stage, **options)
+
+
+def _run_python(settings):
+    """Run the Silver and Gold that dbt replaces."""
+    runner = _app(settings).pipeline_runner
+    runner.bronze_to_silver_pipeline = BronzeToSilverPipeline(settings=settings)
+    runner.gold_pipeline = _build_default_gold_job(settings)
+    return runner.run()
 
 
 def _tables(pg, schema):
@@ -162,7 +170,7 @@ def _schemas(pg, prefix):
 def test_pipeline_publishes_validates_and_cleans_old_versions(settings, monkeypatch):
     monkeypatch.setattr(SalesExtractor, "iter_table_batches", _fake_batches)
 
-    first = _run(settings)
+    first = _run_python(settings)
     assert first["status"] == "SUCCESS", first
     assert first["counts"]["bronze"]["rows_read"] == sum(map(len, ROWS.values()))
     assert first["counts"]["gold"]["rows_rejected"] == 0
@@ -190,7 +198,7 @@ def test_pipeline_publishes_validates_and_cleans_old_versions(settings, monkeypa
                 f"SELECT now() - interval '{age}' AS created_at"
             )
 
-    runs = [_run(settings) for _ in range(4)]
+    runs = [_run_python(settings) for _ in range(4)]
     assert [run["status"] for run in runs] == ["SUCCESS"] * 4, runs[-1]
     assert [run["cleanup"]["status"] for run in runs] == ["SUCCESS"] * 4
 
@@ -212,28 +220,13 @@ def test_pipeline_publishes_validates_and_cleans_old_versions(settings, monkeypa
     assert runs[-1]["cleanup"]["skipped"] == ["gold_v001"]
 
 
-REPO = Path(__file__).parents[1]
-DBT = next(REPO.glob(".venv-dbt/*/dbt*"), None)
+needs_dbt = pytest.mark.skipif(
+    dbt_executable() is None, reason="dbt is not installed in .venv-dbt"
+)
 
 
-def _dbt(settings, work, *command):
-    shutil.copy(REPO / "dbt/profiles.yml.example", work / "profiles.yml")
-    result = subprocess.run(
-        [DBT, *command, "--project-dir", REPO / "dbt", "--profiles-dir", work]
-        + ["--target-path", work / "target", "--log-path", work / "logs"],
-        env={
-            **os.environ,
-            "POSTGRES_HOST": settings.postgres_host,
-            "POSTGRES_PORT": str(settings.postgres_port),
-            "POSTGRES_USERNAME": settings.postgres_username,
-            "POSTGRES_PASSWORD": settings.postgres_password.get_secret_value(),
-            "POSTGRES_DATABASE": settings.postgres_database,
-            "DBT_SEND_ANONYMOUS_USAGE_STATS": "false",
-        },
-        capture_output=True,
-        text=True,
-    )
-    return result
+def _dbt(settings, *command, variables=None):
+    return run_dbt(settings, *command, variables=variables)[0]
 
 
 def _history(settings):
@@ -247,13 +240,13 @@ def _history(settings):
         }
 
 
-@pytest.mark.skipif(DBT is None, reason="dbt is not installed in .venv-dbt")
-def test_dbt_history_stores_only_real_changes(settings, monkeypatch, tmp_path):
+@needs_dbt
+def test_dbt_history_stores_only_real_changes(settings, monkeypatch):
     monkeypatch.setattr(SalesExtractor, "iter_table_batches", _fake_batches)
 
     for _ in range(2):  # the second load has a new _load_date and nothing else
         assert _run(settings, "bronze")["status"] == "SUCCESS"
-        assert _dbt(settings, tmp_path, "snapshot").returncode == 0
+        assert _dbt(settings, "snapshot").returncode == 0
     unchanged = _history(settings)
     assert unchanged == {
         "customer": (8, 0),
@@ -272,7 +265,7 @@ def test_dbt_history_stores_only_real_changes(settings, monkeypatch, tmp_path):
     orders[-1]["Status"] = 6
     monkeypatch.setitem(ROWS, "SalesOrderHeader", orders)
     assert _run(settings, "bronze")["status"] == "SUCCESS"
-    assert _dbt(settings, tmp_path, "snapshot").returncode == 0
+    assert _dbt(settings, "snapshot").returncode == 0
 
     assert _history(settings) == {
         **unchanged,
@@ -305,10 +298,10 @@ def differing_rows(pg, table, left, right):
     )[0][0]
 
 
-@pytest.mark.skipif(DBT is None, reason="dbt is not installed in .venv-dbt")
-def test_dbt_silver_matches_python_silver(settings, monkeypatch, tmp_path):
+@needs_dbt
+def test_dbt_silver_matches_python_silver(settings, monkeypatch):
     monkeypatch.setattr(SalesExtractor, "iter_table_batches", _fake_batches)
-    assert _run(settings)["status"] == "SUCCESS"
+    assert _run_python(settings)["status"] == "SUCCESS"
 
     # An older duplicate in Bronze must lose against the row Python kept.
     with PostgreSQLConnector(settings=settings) as pg:
@@ -317,7 +310,7 @@ def test_dbt_silver_matches_python_silver(settings, monkeypatch, tmp_path):
             "UPDATE bronze.product SET \"Name\" = 'Old', _load_date = '2000-01-01' "
             "WHERE ctid = (SELECT max(ctid) FROM bronze.product)"
         )
-    built = _dbt(settings, tmp_path, "build", "--selector", "silver")
+    built = _dbt(settings, "build", "--selector", "silver")
     assert built.returncode == 0, built.stdout
     with PostgreSQLConnector(settings=settings) as pg:
         python_silver = validate_silver.published_silver_schema(pg)
@@ -326,7 +319,7 @@ def test_dbt_silver_matches_python_silver(settings, monkeypatch, tmp_path):
         pg.execute_query('DELETE FROM bronze.person WHERE "BusinessEntityID" = 8')
 
     # Customer 8 is a person without a name now: the build must fail.
-    failed = _dbt(settings, tmp_path, "build", "--selector", "silver")
+    failed = _dbt(settings, "build", "--selector", "silver")
     assert failed.returncode == 1
     assert "not_blank_customer_clean_customer_name" in failed.stdout
 
@@ -334,15 +327,15 @@ def test_dbt_silver_matches_python_silver(settings, monkeypatch, tmp_path):
 GOLD = PostgresGoldPublishService.required_tables
 
 
-@pytest.mark.skipif(DBT is None, reason="dbt is not installed in .venv-dbt")
-def test_dbt_gold_matches_python_gold_and_swaps_safely(settings, monkeypatch, tmp_path):
+@needs_dbt
+def test_dbt_gold_matches_python_gold_and_swaps_safely(settings, monkeypatch):
     monkeypatch.setattr(SalesExtractor, "iter_table_batches", _fake_batches)
-    assert _run(settings)["status"] == "SUCCESS"  # Python publishes gold_v001
+    assert _run_python(settings)["status"] == "SUCCESS"  # publishes gold_v001
 
     def build(target, snapshot, *models):
-        variables = json.dumps({**target, "source_snapshot_id": snapshot})
+        variables = {**target, "source_snapshot_id": snapshot}
         select = ["--select", *(models or ["tag:silver", "tag:gold"])]
-        return _dbt(settings, tmp_path, "build", *select, "--vars", variables)
+        return _dbt(settings, "build", *select, variables=variables)
 
     def publish(target, snapshot, passed=True):
         return publish_gold_build(
@@ -402,3 +395,59 @@ def test_dbt_gold_matches_python_gold_and_swaps_safely(settings, monkeypatch, tm
         assert pg.fetch_results(
             "SELECT DISTINCT gold_version FROM gold_a.fact_sales"
         ) == [("v002",)]
+
+
+@needs_dbt
+def test_dbt_pipeline_keeps_a_fixed_number_of_tables(settings, monkeypatch):
+    monkeypatch.setattr(SalesExtractor, "iter_table_batches", _fake_batches)
+
+    def tables(pg):
+        return pg.fetch_results(
+            "SELECT schemaname, tablename FROM pg_tables WHERE schemaname NOT IN "
+            "('pg_catalog', 'information_schema') ORDER BY 1, 2"
+        )
+
+    def gold_in_use(pg):
+        return pg.fetch_results("SELECT DISTINCT gold_version FROM gold.fact_sales")
+
+    for _ in range(2):
+        run = _run(settings)
+        assert run["status"] == "SUCCESS", run
+    assert run["counts"]["gold"]["rows_written"] > 0
+    with PostgreSQLConnector(settings=settings) as pg:
+        after_two_runs = tables(pg)
+        assert gold_in_use(pg) == [("v002",)]
+        assert validate_silver.validate(pg)["passed"] is True
+        assert validate_sales_kpis.validate(pg)["passed"] is True
+        for days in (100, 10):
+            pg.execute_query(
+                "INSERT INTO history.customer SELECT * FROM history.customer "
+                "WHERE dbt_valid_to IS NULL LIMIT 1;"
+                "UPDATE history.customer SET dbt_valid_to = now() - "
+                f"interval '{days} days' "
+                "WHERE ctid = (SELECT max(ctid) FROM history.customer)"
+            )
+
+    third = _run(settings)
+    assert third["status"] == "SUCCESS", third
+    assert third["cleanup"]["history_rows_deleted"] == 1
+    assert _history(settings)["customer"] == (9, 1)
+
+    # Customer 8 loses its name: Silver fails and Gold stays as it was.
+    monkeypatch.setitem(
+        ROWS, "Person", [row for row in ROWS["Person"] if row["BusinessEntityID"] != 8]
+    )
+    failed = _run(settings)
+    assert (failed["status"], failed["failed_stage"]) == ("FAILED", "silver")
+    assert "customer_name" in failed["silver"]["error_message"]
+    snapshot = failed["snapshot_id"]
+    gold = _run(settings, "gold", source_snapshot_id=snapshot)
+    assert (gold["status"], gold["failed_stage"]) == ("FAILED", "gold")
+
+    with PostgreSQLConnector(settings=settings) as pg:
+        assert gold_in_use(pg) == [("v003",)]
+        assert tables(pg) == after_two_runs
+        assert pg.fetch_results(
+            "SELECT layer, status, count(*) FROM bronze.dbt_candidate_validation "
+            "GROUP BY 1, 2 ORDER BY 1, 2"
+        ) == [("gold", "PASSED", 3), ("silver", "FAILED", 1), ("silver", "PASSED", 3)]

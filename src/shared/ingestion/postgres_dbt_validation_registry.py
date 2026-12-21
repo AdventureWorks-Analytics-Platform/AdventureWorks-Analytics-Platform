@@ -142,12 +142,8 @@ class PostgresDbtValidationRegistry:
             raise ValueError("dbt validation layer must be 'silver' or 'gold'")
         if not source_snapshot_id:
             raise ValueError("source snapshot ID is required")
-        expected_schema = f"{layer}_dbt_v{source_snapshot_id.replace('-', '')}"
-        if candidate_schema != expected_schema:
-            raise ValueError(
-                f"candidate schema mismatch: expected={expected_schema}, "
-                f"found={candidate_schema}"
-            )
+        if not candidate_schema:
+            raise ValueError("candidate schema is required")
 
 
 def _resource_type(result: object) -> str | None:
@@ -178,7 +174,10 @@ def summarize_dbt_run_results(
     results = run_results.get("results")
     if not isinstance(results, list):
         raise ValueError("dbt run_results results must be a list")
-    model_results = [result for result in results if _resource_type(result) == "model"]
+    # Snapshots store Bronze history; a failed one must fail the build too.
+    model_results = [
+        result for result in results if _resource_type(result) in {"model", "snapshot"}
+    ]
     # Data tests ("test.") and unit tests ("unit_test.") both gate promotion.
     test_results = [
         result for result in results if _resource_type(result) in {"test", "unit_test"}

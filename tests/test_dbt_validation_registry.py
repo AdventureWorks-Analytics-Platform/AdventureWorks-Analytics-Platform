@@ -65,6 +65,7 @@ def test_dbt_run_results_classify_real_artifact_entries_by_unique_id():
         "metadata": {"invocation_id": "dbt-invocation-2"},
         "results": [
             {"unique_id": "seed.aw.calendar", "status": "success"},
+            {"unique_id": "snapshot.aw.customer", "status": "error"},
             {"unique_id": "model.aw.silver_orders", "status": "success"},
             {"unique_id": "test.aw.not_null_silver_orders_id.abc", "status": "pass"},
             {"unique_id": "unit_test.aw.silver_orders.t1", "status": "fail"},
@@ -73,7 +74,8 @@ def test_dbt_run_results_classify_real_artifact_entries_by_unique_id():
 
     summary = summarize_dbt_run_results(payload)
 
-    assert summary["models_total"] == 1
+    assert summary["models_total"] == 2
+    assert summary["models_succeeded"] == 1
     assert summary["tests_total"] == 2
     assert summary["tests_failed"] == 1
     assert summary["status"] == "FAILED"

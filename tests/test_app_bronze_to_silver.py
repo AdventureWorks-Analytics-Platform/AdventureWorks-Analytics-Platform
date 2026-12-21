@@ -1,9 +1,6 @@
 from src.app.app import App
 from src.core.settings import Settings
-from src.shared.ingestion.postgres_publish_service import (
-    PostgresSilverDedupService,
-    PostgresSilverStagingValidator,
-)
+from src.shared.ingestion.dbt_jobs import DbtGoldJob, DbtSilverJob
 
 
 class _Health:
@@ -45,7 +42,7 @@ def _app(health, bootstrap, pipeline):
     return app
 
 
-def test_app_wires_sql_silver_dedup_by_default():
+def test_app_builds_silver_and_gold_with_dbt():
     settings = Settings(
         sql_server_host="sql-host",
         postgres_username="warehouse-user",
@@ -55,14 +52,8 @@ def test_app_wires_sql_silver_dedup_by_default():
 
     app = App(settings=settings)
 
-    assert isinstance(
-        app.bronze_to_silver_pipeline.silver_job.dedup_service,
-        PostgresSilverDedupService,
-    )
-    assert isinstance(
-        app.bronze_to_silver_pipeline.silver_job.sql_validator,
-        PostgresSilverStagingValidator,
-    )
+    assert isinstance(app.bronze_to_silver_pipeline.silver_job, DbtSilverJob)
+    assert isinstance(app.pipeline_runner.gold_pipeline, DbtGoldJob)
 
 
 def test_app_runs_bronze_to_silver_after_health_and_bootstrap():

@@ -41,7 +41,7 @@ def _delete_validation(invocation_id):
 
 def test_validation_registry_persists_and_requires_exact_success_evidence():
     snapshot_id = str(uuid4())
-    candidate_schema = f"silver_dbt_v{snapshot_id.replace('-', '')}"
+    candidate_schema = "silver"
     passed_invocation = str(uuid4())
     failed_invocation = str(uuid4())
     registry = PostgresDbtValidationRegistry()

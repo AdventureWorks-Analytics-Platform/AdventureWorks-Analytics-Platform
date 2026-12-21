@@ -29,6 +29,8 @@ models:
 
 snapshots:
   adventureworks_analytics:
+    # Built and tested together with Silver, right after Bronze.
+    +tags: silver
     +schema: history
     +strategy: check
     +check_cols: ["_record_hash"]
