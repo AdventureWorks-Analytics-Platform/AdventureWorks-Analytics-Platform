@@ -55,14 +55,15 @@ def _deduplicate(frame: pd.DataFrame, key: str) -> pd.DataFrame:
         return frame.reset_index(drop=True)
 
     working = frame.copy()
+    if "_load_date" in working.columns:
+        working["_load_date"] = pd.to_datetime(working["_load_date"], errors="coerce")
+    if not working[key].duplicated().any():
+        return working.reset_index(drop=True)  # no tie to break: skip the row hashes
 
     def _row_signature(row: pd.Series) -> str:
         payload = row.drop(labels=[key], errors="ignore").to_dict()
         normalized = json.dumps(payload, default=str, sort_keys=True)
         return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
-
-    if "_load_date" in working.columns:
-        working["_load_date"] = pd.to_datetime(working["_load_date"], errors="coerce")
 
     working["_dedup_tie_breaker"] = working.apply(_row_signature, axis=1)
 
