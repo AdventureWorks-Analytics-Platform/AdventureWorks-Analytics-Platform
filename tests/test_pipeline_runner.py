@@ -330,6 +330,26 @@ def test_runner_attributes_bronze_gate_failure_to_bronze_only(caplog):
     assert [event["stage"] for event in failed_events] == ["bronze"]
 
 
+def test_cleanup_error_is_reported_without_failing_a_published_run():
+    class BrokenCleanup:
+        def run(self):
+            raise RuntimeError("disk error")
+
+    result = PipelineRunner(
+        _OrderedHealth([]),
+        _OrderedBootstrap([]),
+        _OrderedPipeline([]),
+        gold_pipeline=_OrderedGold([]),
+        version_cleanup=BrokenCleanup(),
+    ).run()
+
+    assert result["status"] == "SUCCESS"
+    assert result["cleanup"] == {
+        "status": "FAILED",
+        "error": "RuntimeError: disk error",
+    }
+
+
 def test_runner_full_stage_order_and_structured_stage_results():
     events = []
     result = PipelineRunner(

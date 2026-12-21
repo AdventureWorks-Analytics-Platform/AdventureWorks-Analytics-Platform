@@ -13,6 +13,7 @@ from src.shared.ingestion.postgres_publish_service import (
     build_silver_sql_dedup_kwargs,
 )
 from scripts.warehouse.postgres.gold.sales_gold_load import _build_default_gold_job
+from src.shared.ingestion.postgres_version_cleanup import PostgresVersionCleanup
 from src.shared.services.connection_health_service import ConnectionHealthService
 from src.core.settings import Settings, get_settings
 
@@ -54,6 +55,7 @@ class App:
             bronze_to_silver_pipeline=self.bronze_to_silver_pipeline,
             gold_pipeline=self.gold_pipeline,
             settings=self.settings,
+            version_cleanup=PostgresVersionCleanup(self.settings),
         )
         self._running = False
 

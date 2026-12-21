@@ -31,6 +31,7 @@ class PipelineRunner:
         reporter: Any | None = None,
         clock=perf_counter,
         writer_lease: PostgresWriterLease | None = None,
+        version_cleanup: Any | None = None,
     ):
         self.health_service = health_service
         self.bootstrap_job = bootstrap_job
@@ -39,6 +40,7 @@ class PipelineRunner:
         self.settings = settings
         self.reporter = reporter
         self.clock = clock
+        self.version_cleanup = version_cleanup
         self.writer_lease = (
             writer_lease
             if writer_lease is not None
@@ -414,7 +416,8 @@ class PipelineRunner:
                     settings=settings_check,
                 )
 
-        return self._result(
+        cleanup = self._clean_old_versions(run_id, lease_guard)
+        result = self._result(
             run_id,
             mode,
             requested_stages,
@@ -428,6 +431,29 @@ class PipelineRunner:
             status=self._overall_status(pipeline, gold),
             settings=settings_check,
         )
+        result["cleanup"] = cleanup
+        return result
+
+    def _clean_old_versions(self, run_id, lease_guard):
+        """Drop superseded versions; the data is already published, so a cleanup
+        error is reported but never fails the run."""
+        if self.version_cleanup is None:
+            return None
+        try:
+            lease_guard()
+            report = {"status": "SUCCESS", **self.version_cleanup.run()}
+        except Exception as exc:
+            report = {"status": "FAILED", "error": f"{type(exc).__name__}: {exc}"}
+        succeeded = report["status"] == "SUCCESS"
+        emit_event(
+            logging.getLogger(__name__),
+            logging.INFO if succeeded else logging.WARNING,
+            "cleanup.completed" if succeeded else "cleanup.failed",
+            run_id=run_id,
+            stage="cleanup",
+            status=report["status"],
+        )
+        return report
 
     @staticmethod
     def _readiness_error(report):
