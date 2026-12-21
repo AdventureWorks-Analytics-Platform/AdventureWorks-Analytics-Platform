@@ -22,6 +22,7 @@ from src.core.settings import get_settings
 from src.features.Sales_Performance.domain.bronze.sales_extractor import SalesExtractor
 from src.shared.connectors.postgres_connector import PostgreSQLConnector
 from src.shared.ingestion.ingestion_models import ExtractionBatch
+from src.shared.ingestion.postgres_publish_service import PostgresSilverPublishService
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres_integration]
 
@@ -209,10 +210,10 @@ REPO = Path(__file__).parents[1]
 DBT = next(REPO.glob(".venv-dbt/*/dbt*"), None)
 
 
-def _dbt_snapshot(settings, work):
+def _dbt(settings, work, *command):
     shutil.copy(REPO / "dbt/profiles.yml.example", work / "profiles.yml")
     result = subprocess.run(
-        [DBT, "snapshot", "--project-dir", REPO / "dbt", "--profiles-dir", work]
+        [DBT, *command, "--project-dir", REPO / "dbt", "--profiles-dir", work]
         + ["--target-path", work / "target", "--log-path", work / "logs"],
         env={
             **os.environ,
@@ -226,7 +227,7 @@ def _dbt_snapshot(settings, work):
         capture_output=True,
         text=True,
     )
-    assert result.returncode == 0, result.stdout
+    return result
 
 
 def _history(settings):
@@ -246,7 +247,7 @@ def test_dbt_history_stores_only_real_changes(settings, monkeypatch, tmp_path):
 
     for _ in range(2):  # the second load has a new _load_date and nothing else
         assert _run(settings, "bronze")["status"] == "SUCCESS"
-        _dbt_snapshot(settings, tmp_path)
+        assert _dbt(settings, tmp_path, "snapshot").returncode == 0
     unchanged = _history(settings)
     assert unchanged == {
         "customer": (8, 0),
@@ -265,10 +266,60 @@ def test_dbt_history_stores_only_real_changes(settings, monkeypatch, tmp_path):
     orders[-1]["Status"] = 6
     monkeypatch.setitem(ROWS, "SalesOrderHeader", orders)
     assert _run(settings, "bronze")["status"] == "SUCCESS"
-    _dbt_snapshot(settings, tmp_path)
+    assert _dbt(settings, tmp_path, "snapshot").returncode == 0
 
     assert _history(settings) == {
         **unchanged,
         "customer": (8, 1),
         "sales_order_header": (9, 1),
     }
+
+
+SILVER = PostgresSilverPublishService.required_tables
+
+
+def differing_rows(pg, table, left, right):
+    """Count rows found in only one schema; money compares by value, not type."""
+    columns = pg.fetch_results(
+        "SELECT column_name, bool_or(data_type = 'double precision') "
+        "FROM information_schema.columns WHERE table_name = %s "
+        "AND table_schema IN (%s, %s) AND column_name <> 'source_snapshot_id' "
+        "GROUP BY 1 ORDER BY 1",
+        (table, left, right),
+    )
+    names = ", ".join(
+        f"{name}::double precision AS {name}" if is_float else name
+        for name, is_float in columns
+    )
+    a = f"SELECT {names} FROM {left}.{table}"
+    b = f"SELECT {names} FROM {right}.{table}"
+    return pg.fetch_results(
+        f"SELECT count(*) FROM (({a} EXCEPT ALL {b}) UNION ALL "
+        f"({b} EXCEPT ALL {a})) AS differences"
+    )[0][0]
+
+
+@pytest.mark.skipif(DBT is None, reason="dbt is not installed in .venv-dbt")
+def test_dbt_silver_matches_python_silver(settings, monkeypatch, tmp_path):
+    monkeypatch.setattr(SalesExtractor, "iter_table_batches", _fake_batches)
+    assert _run(settings)["status"] == "SUCCESS"
+
+    # An older duplicate in Bronze must lose against the row Python kept.
+    with PostgreSQLConnector(settings=settings) as pg:
+        pg.execute_query(
+            "INSERT INTO bronze.product SELECT * FROM bronze.product;"
+            "UPDATE bronze.product SET \"Name\" = 'Old', _load_date = '2000-01-01' "
+            "WHERE ctid = (SELECT max(ctid) FROM bronze.product)"
+        )
+    built = _dbt(settings, tmp_path, "build", "--selector", "silver")
+    assert built.returncode == 0, built.stdout
+    with PostgreSQLConnector(settings=settings) as pg:
+        python_silver = validate_silver.published_silver_schema(pg)
+        for table in sorted(SILVER):
+            assert differing_rows(pg, table, python_silver, "silver") == 0, table
+        pg.execute_query('DELETE FROM bronze.person WHERE "BusinessEntityID" = 8')
+
+    # Customer 8 is a person without a name now: the build must fail.
+    failed = _dbt(settings, tmp_path, "build", "--selector", "silver")
+    assert failed.returncode == 1
+    assert "not_blank_customer_clean_customer_name" in failed.stdout

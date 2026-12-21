@@ -1,0 +1,98 @@
+version: 2
+
+models:
+  - name: sales_order_header_clean
+    columns:
+      - name: sales_order_id
+        data_tests:
+          - unique
+          - not_null
+      - name: order_date
+        data_tests:
+          - not_null
+      - name: customer_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('customer_clean'), field: customer_id}
+      - name: salesperson_id
+        data_tests:
+          - relationships:
+              arguments: {to: ref('sales_person_clean'), field: salesperson_id}
+      - name: territory_id
+        data_tests:
+          - relationships:
+              arguments: {to: ref('sales_territory_clean'), field: territory_id}
+  - name: sales_order_detail_clean
+    columns:
+      - name: sales_order_detail_id
+        data_tests:
+          - unique
+          - not_null
+      - name: sales_order_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('sales_order_header_clean'), field: sales_order_id}
+      - name: product_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('product_clean'), field: product_id}
+      - name: order_qty
+        data_tests:
+          - not_null
+      - name: unit_price
+        data_tests:
+          - not_null
+  - name: customer_clean
+    columns:
+      - name: customer_id
+        data_tests:
+          - unique
+          - not_null
+      - name: account_number
+        data_tests:
+          - not_blank
+      - name: customer_name
+        data_tests:
+          - not_blank
+  - name: sales_territory_clean
+    columns:
+      - name: territory_id
+        data_tests:
+          - unique
+          - not_null
+      - name: territory_name
+        data_tests:
+          - not_blank
+      - name: country_region_code
+        data_tests:
+          - not_blank
+      - name: territory_group
+        data_tests:
+          - not_blank
+  - name: sales_person_clean
+    columns:
+      - name: salesperson_id
+        data_tests:
+          - unique
+          - not_null
+      - name: salesperson_name
+        data_tests:
+          - not_blank
+  - name: product_clean
+    columns:
+      - name: product_id
+        data_tests:
+          - unique
+          - not_null
+      - name: product_name
+        data_tests:
+          - not_blank
+      - name: product_number
+        data_tests:
+          - not_blank
+      - name: list_price
+        data_tests:
+          - not_null
