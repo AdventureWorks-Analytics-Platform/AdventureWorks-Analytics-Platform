@@ -1,6 +1,5 @@
 import hashlib
 import logging
-from uuid import uuid4
 
 import pandas as pd
 from psycopg2 import sql
@@ -66,21 +65,14 @@ class PostgresPublishService:
                         f"validated={expected_count}, stored={stored_count}"
                     )
 
+                # Same transaction as the swap, so any failure restores the old
+                # table. No CASCADE: a view built on it stops the publish.
                 cursor.execute(
-                    "SELECT to_regclass(%s)",
-                    (f"{self.published_schema}.{target_table}",),
-                )
-                if cursor.fetchone()[0] is not None:
-                    backup_table = f"{target_table}__previous__{uuid4().hex}"
-                    self._validate_identifier(backup_table)
-                    cursor.execute(
-                        sql.SQL("ALTER TABLE {}.{} RENAME TO {}").format(
-                            sql.Identifier(self.published_schema),
-                            sql.Identifier(target_table),
-                            sql.Identifier(backup_table),
-                        )
+                    sql.SQL("DROP TABLE IF EXISTS {}.{}").format(
+                        sql.Identifier(self.published_schema),
+                        sql.Identifier(target_table),
                     )
-
+                )
                 cursor.execute(
                     sql.SQL("ALTER TABLE {}.{} SET SCHEMA {}").format(
                         sql.Identifier(self.staging_schema),

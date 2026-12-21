@@ -131,6 +131,13 @@ def _run(settings):
     return App(health_service=health, settings=settings).pipeline_runner.run()
 
 
+def _tables(pg, schema):
+    rows = pg.fetch_results(
+        "SELECT tablename FROM pg_tables WHERE schemaname = %s ORDER BY 1", (schema,)
+    )
+    return [row[0] for row in rows]
+
+
 def _schemas(pg, prefix):
     rows = pg.fetch_results(
         "SELECT nspname FROM pg_namespace WHERE nspname LIKE %s ORDER BY oid",
@@ -139,9 +146,7 @@ def _schemas(pg, prefix):
     return [row[0] for row in rows]
 
 
-def test_pipeline_publishes_validates_and_keeps_two_previous_versions(
-    settings, monkeypatch
-):
+def test_pipeline_publishes_validates_and_cleans_old_versions(settings, monkeypatch):
     monkeypatch.setattr(SalesExtractor, "iter_table_batches", _fake_batches)
 
     first = _run(settings)
@@ -150,6 +155,7 @@ def test_pipeline_publishes_validates_and_keeps_two_previous_versions(
     assert first["counts"]["gold"]["rows_rejected"] == 0
 
     with PostgreSQLConnector(settings=settings) as pg:
+        bronze_tables = _tables(pg, "bronze")
         kinds = pg.fetch_results(
             "SELECT customer_type, sum(net_sales) FROM gold.fact_sales "
             "JOIN gold.dim_customer USING (customer_id) GROUP BY 1 ORDER BY 1"
@@ -160,6 +166,9 @@ def test_pipeline_publishes_validates_and_keeps_two_previous_versions(
         # A user's own view on the first version must protect it from cleanup.
         pg.execute_query("CREATE SCHEMA mine")
         pg.execute_query("CREATE VIEW mine.v AS SELECT * FROM gold_v001.dim_date")
+        # A copy left by a release that still renamed the old Bronze table.
+        old_copy = f"bronze.customer__previous__{'0' * 32}"
+        pg.execute_query(f"CREATE TABLE {old_copy} AS SELECT 1 AS id")
         # A failed candidate from long ago, and one from just now.
         for name, age in (("gold_v002", "2 days"), ("gold_v003", "1 minute")):
             pg.execute_query(f"CREATE SCHEMA {name}")
@@ -182,11 +191,9 @@ def test_pipeline_publishes_validates_and_keeps_two_previous_versions(
             "gold_v007",
         ]
         assert len(_schemas(pg, "silver_v")) == 3
-        backups = pg.fetch_results(
-            "SELECT split_part(tablename, '__previous__', 1), count(*) "
-            "FROM pg_tables WHERE tablename LIKE '%\\_\\_previous\\_\\_%' GROUP BY 1"
-        )
-        assert len(backups) == 7 and {count for _, count in backups} == {2}
+        # Five runs later there are still only the 7 tables and no copies.
+        assert _tables(pg, "bronze") == bronze_tables
+        assert not [name for name in bronze_tables if "__previous__" in name]
         assert pg.fetch_results("SELECT count(*) FROM gold.fact_sales") == [(8,)]
         assert validate_silver.validate(pg)["passed"] is True
     assert runs[-1]["cleanup"]["skipped"] == ["gold_v001"]

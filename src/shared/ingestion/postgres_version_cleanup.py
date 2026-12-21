@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
 import logging
 
 import psycopg2
@@ -19,7 +18,9 @@ FAILED_GOLD_RETENTION = "24 hours"
 
 
 class PostgresVersionCleanup:
-    """Keep the current version and the newest previous ones of every layer.
+    """Keep the current and the newest previous Silver and Gold versions.
+
+    Bronze is replaced in place; copies left by older releases are dropped.
 
     Run it only while holding the pipeline writer lease. Every version is
     dropped in its own transaction and without CASCADE: one that another object
@@ -48,25 +49,15 @@ class PostgresVersionCleanup:
 
     @staticmethod
     def _old_bronze(cursor) -> list[str]:
-        # shortcut: OID order is creation order until the OID counter wraps at
-        # 4 billion; put a timestamp in the backup name if that ever gets close.
         cursor.execute(
             """
             SELECT c.relname
             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
             WHERE n.nspname = 'bronze' AND c.relkind = 'r'
               AND c.relname ~ '^.+__previous__[0-9a-f]{32}$'
-            ORDER BY c.oid DESC
             """
         )
-        backups = defaultdict(list)
-        for (name,) in cursor.fetchall():
-            backups[name.rsplit("__previous__", 1)[0]].append(name)
-        return [
-            name
-            for names in backups.values()
-            for name in names[PREVIOUS_VERSIONS_TO_KEEP:]
-        ]
+        return [row[0] for row in cursor.fetchall()]
 
     @staticmethod
     def _old_silver(cursor) -> list[str]:

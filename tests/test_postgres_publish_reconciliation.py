@@ -1,6 +1,6 @@
 import pandas as pd
+import psycopg2
 import pytest
-from psycopg2 import sql
 
 from src.features.Sales_Performance.domain.bronze.bronze_loader import BronzeLoader
 from src.shared.connectors.postgres_connector import PostgreSQLConnector
@@ -38,26 +38,22 @@ def database_objects():
         )
     yield
     with PostgreSQLConnector() as connection:
-        connection.execute_query(f"DROP TABLE IF EXISTS bronze.{TARGET}")
+        connection.execute_query(f"DROP TABLE IF EXISTS bronze.{TARGET} CASCADE")
         connection.execute_query(f"DROP TABLE IF EXISTS bronze_staging.{STAGING}")
         connection.execute_query(
             "DELETE FROM bronze.ingestion_batch_registry WHERE batch_id = %s",
             (BATCH,),
         )
-        cursor = connection.connection.cursor()
-        cursor.execute(
+
+
+def _bronze_names():
+    with PostgreSQLConnector() as connection:
+        rows = connection.fetch_results(
             "SELECT tablename FROM pg_tables "
             "WHERE schemaname = 'bronze' AND tablename LIKE %s",
-            (f"{TARGET}__previous__%",),
+            (f"{TARGET}%",),
         )
-        for (table_name,) in cursor.fetchall():
-            cursor.execute(
-                sql.SQL("DROP TABLE IF EXISTS {}.{}").format(
-                    sql.Identifier("bronze"), sql.Identifier(table_name)
-                )
-            )
-        connection.connection.commit()
-        cursor.close()
+    return [row[0] for row in rows]
 
 
 def test_postgres_publish_swaps_staging_into_bronze_atomically():
@@ -75,6 +71,57 @@ def test_postgres_publish_swaps_staging_into_bronze_atomically():
         )
     assert published == [(2, "new")]
     assert staging == [(None,)]
+    assert _bronze_names() == [TARGET]
+
+
+def test_failure_after_the_old_table_is_dropped_restores_it(monkeypatch):
+    BronzeLoader().load(
+        pd.DataFrame({"id": [2], "value": ["new"]}), "bronze_staging", STAGING
+    )
+
+    class FailingConnector(PostgreSQLConnector):
+        def __enter__(self):
+            connector = super().__enter__()
+            real = connector.connection
+
+            class Cursor(psycopg2.extensions.cursor):
+                def execute(self, query, params=None):
+                    super().execute(query, params)
+                    if "SET SCHEMA" in str(query):
+                        raise RuntimeError("lost connection")
+
+            real.cursor_factory = Cursor
+            return connector
+
+    monkeypatch.setattr(
+        "src.shared.ingestion.postgres_publish_service.PostgreSQLConnector",
+        FailingConnector,
+    )
+    with pytest.raises(RuntimeError, match="lost connection"):
+        PostgresPublishService().publish(TARGET, STAGING, {"validation_passed": True})
+
+    with PostgreSQLConnector() as connection:
+        rows = connection.fetch_results(f"SELECT id, value FROM bronze.{TARGET}")
+    assert rows == [(1, "old")]
+
+
+def test_view_on_bronze_stops_the_publish_and_survives():
+    with PostgreSQLConnector() as connection:
+        connection.execute_query(
+            f"CREATE VIEW bronze.{TARGET}_view AS SELECT * FROM bronze.{TARGET}"
+        )
+    BronzeLoader().load(
+        pd.DataFrame({"id": [2], "value": ["new"]}), "bronze_staging", STAGING
+    )
+
+    with pytest.raises(
+        psycopg2.errors.DependentObjectsStillExist, match=f"{TARGET}_view"
+    ):
+        PostgresPublishService().publish(TARGET, STAGING, {"validation_passed": True})
+
+    with PostgreSQLConnector() as connection:
+        rows = connection.fetch_results(f"SELECT id, value FROM bronze.{TARGET}_view")
+    assert rows == [(1, "old")]
 
 
 def test_postgres_publish_rejects_failed_validation_without_changing_bronze():
