@@ -3,7 +3,11 @@
 Only SQL Server is replaced: SalesExtractor yields generated rows.
 """
 
+import os
 from datetime import datetime, timedelta
+from pathlib import Path
+import shutil
+import subprocess
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -126,9 +130,11 @@ def settings():
         admin.close()
 
 
-def _run(settings):
+def _run(settings, stage="full"):
     health = SimpleNamespace(check_all=lambda: {"status": "ok"})
-    return App(health_service=health, settings=settings).pipeline_runner.run()
+    return App(health_service=health, settings=settings).pipeline_runner.run(
+        stage=stage
+    )
 
 
 def _tables(pg, schema):
@@ -197,3 +203,72 @@ def test_pipeline_publishes_validates_and_cleans_old_versions(settings, monkeypa
         assert pg.fetch_results("SELECT count(*) FROM gold.fact_sales") == [(8,)]
         assert validate_silver.validate(pg)["passed"] is True
     assert runs[-1]["cleanup"]["skipped"] == ["gold_v001"]
+
+
+REPO = Path(__file__).parents[1]
+DBT = next(REPO.glob(".venv-dbt/*/dbt*"), None)
+
+
+def _dbt_snapshot(settings, work):
+    shutil.copy(REPO / "dbt/profiles.yml.example", work / "profiles.yml")
+    result = subprocess.run(
+        [DBT, "snapshot", "--project-dir", REPO / "dbt", "--profiles-dir", work]
+        + ["--target-path", work / "target", "--log-path", work / "logs"],
+        env={
+            **os.environ,
+            "POSTGRES_HOST": settings.postgres_host,
+            "POSTGRES_PORT": str(settings.postgres_port),
+            "POSTGRES_USERNAME": settings.postgres_username,
+            "POSTGRES_PASSWORD": settings.postgres_password.get_secret_value(),
+            "POSTGRES_DATABASE": settings.postgres_database,
+            "DBT_SEND_ANONYMOUS_USAGE_STATS": "false",
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stdout
+
+
+def _history(settings):
+    """Return {table: (all versions, versions no longer valid)}."""
+    with PostgreSQLConnector(settings=settings) as pg:
+        return {
+            table: pg.fetch_results(
+                f"SELECT count(*), count(dbt_valid_to) FROM history.{table}"
+            )[0]
+            for table in _tables(pg, "history")
+        }
+
+
+@pytest.mark.skipif(DBT is None, reason="dbt is not installed in .venv-dbt")
+def test_dbt_history_stores_only_real_changes(settings, monkeypatch, tmp_path):
+    monkeypatch.setattr(SalesExtractor, "iter_table_batches", _fake_batches)
+
+    for _ in range(2):  # the second load has a new _load_date and nothing else
+        assert _run(settings, "bronze")["status"] == "SUCCESS"
+        _dbt_snapshot(settings, tmp_path)
+    unchanged = _history(settings)
+    assert unchanged == {
+        "customer": (8, 0),
+        "person": (5, 0),
+        "product": (1, 0),
+        "sales_order_detail": (8, 0),
+        "sales_order_header": (8, 0),
+        "sales_person": (1, 0),
+        "sales_territory": (1, 0),
+    }
+
+    # Deleting customer 1 moves every other customer to another position in its
+    # batch, which must not look like a change.
+    monkeypatch.setitem(ROWS, "Customer", ROWS["Customer"][1:])
+    orders = [*ROWS["SalesOrderHeader"][:-1], {**ROWS["SalesOrderHeader"][-1]}]
+    orders[-1]["Status"] = 6
+    monkeypatch.setitem(ROWS, "SalesOrderHeader", orders)
+    assert _run(settings, "bronze")["status"] == "SUCCESS"
+    _dbt_snapshot(settings, tmp_path)
+
+    assert _history(settings) == {
+        **unchanged,
+        "customer": (8, 1),
+        "sales_order_header": (9, 1),
+    }

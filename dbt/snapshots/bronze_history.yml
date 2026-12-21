@@ -1,0 +1,33 @@
+version: 2
+
+# One row per version of a Bronze row. A new version is stored only when
+# _record_hash changes; ModifiedDate is not reliable for some source edits.
+snapshots:
+  - name: sales_order_header
+    relation: source("bronze", "sales_order_header")
+    config:
+      unique_key: '"SalesOrderID"'
+  - name: sales_order_detail
+    relation: source("bronze", "sales_order_detail")
+    config:
+      unique_key: '"SalesOrderDetailID"'
+  - name: customer
+    relation: source("bronze", "customer")
+    config:
+      unique_key: '"CustomerID"'
+  - name: sales_territory
+    relation: source("bronze", "sales_territory")
+    config:
+      unique_key: '"TerritoryID"'
+  - name: sales_person
+    relation: source("bronze", "sales_person")
+    config:
+      unique_key: '"BusinessEntityID"'
+  - name: product
+    relation: source("bronze", "product")
+    config:
+      unique_key: '"ProductID"'
+  - name: person
+    relation: source("bronze", "person")
+    config:
+      unique_key: '"BusinessEntityID"'

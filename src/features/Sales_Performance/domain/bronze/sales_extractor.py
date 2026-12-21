@@ -106,6 +106,13 @@ class SalesExtractor:
                 labels=["_source_system", "_source_table", "_load_date"],
                 errors="ignore",
             ).to_dict()
+            # pandas turns 5 into 5.0 when another row of the batch is NULL; the
+            # hash must depend on this row only.
+            for key, value in payload.items():
+                if pd.isna(value):
+                    payload[key] = None
+                elif isinstance(value, float) and value.is_integer():
+                    payload[key] = int(value)
             normalized = json.dumps(payload, default=str, sort_keys=True)
             return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 

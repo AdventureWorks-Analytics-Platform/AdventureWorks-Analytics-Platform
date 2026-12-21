@@ -13,3 +13,10 @@ target-path: "target"
 clean-targets:
   - "target"
   - "dbt_packages"
+
+snapshots:
+  adventureworks_analytics:
+    +schema: history
+    +strategy: check
+    +check_cols: ["_record_hash"]
+    +hard_deletes: invalidate

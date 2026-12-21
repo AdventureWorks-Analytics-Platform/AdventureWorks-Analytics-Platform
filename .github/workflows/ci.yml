@@ -94,7 +94,10 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: |
+          pip install -r requirements.txt
+          python -m venv .venv-dbt
+          .venv-dbt/bin/pip install -r requirements-dbt.txt
       - name: Start isolated PostgreSQL integration database
         run: docker compose -p adventureworks-ci-integration -f docker-compose.integration.yml up -d --wait
       - name: Run PostgreSQL integration tests
