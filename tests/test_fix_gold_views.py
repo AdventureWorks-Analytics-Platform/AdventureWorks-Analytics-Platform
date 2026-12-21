@@ -322,9 +322,7 @@ def test_views_are_refreshed_inside_the_pointer_transaction_before_commit():
         if sql.startswith("INSERT INTO gold.gold_current_pointer")
     )
     view_indexes = [
-        i
-        for i, sql in enumerate(statements)
-        if sql.startswith("CREATE VIEW gold.")
+        i for i, sql in enumerate(statements) if sql.startswith("CREATE VIEW gold.")
     ]
     assert len(view_indexes) == len(GOLD_TABLES)
     assert min(view_indexes) > pointer_index

@@ -77,8 +77,7 @@ class PostgresGoldPublishService:
                     # consumers behind the publish; on timeout the whole
                     # transaction rolls back and the old version keeps serving.
                     cursor.execute(
-                        "SET LOCAL lock_timeout = "
-                        f"'{self._lock_timeout_ms()}ms'"
+                        "SET LOCAL lock_timeout = " f"'{self._lock_timeout_ms()}ms'"
                     )
                     if lease_owner_id is not None:
                         self._assert_lease_owned(cursor, lease_owner_id)
@@ -431,17 +430,13 @@ class PostgresGoldPublishService:
             kind = row[0] if row is not None else None
             if kind in ("r", "p"):
                 legacy_name = f"{table}{LEGACY_TABLE_SUFFIX}"
-                cursor.execute(
-                    "SELECT to_regclass(%s)", (f"gold.{legacy_name}",)
-                )
+                cursor.execute("SELECT to_regclass(%s)", (f"gold.{legacy_name}",))
                 if cursor.fetchone()[0] is not None:
                     raise PostgresGoldPublicationError(
                         f"cannot migrate gold.{table}: gold.{legacy_name} "
                         "already exists"
                     )
-                cursor.execute(
-                    f'ALTER TABLE gold."{table}" RENAME TO "{legacy_name}"'
-                )
+                cursor.execute(f'ALTER TABLE gold."{table}" RENAME TO "{legacy_name}"')
             elif kind not in (None, "v"):
                 raise PostgresGoldPublicationError(
                     f"gold.{table} exists as relation kind {kind!r}; expected a "

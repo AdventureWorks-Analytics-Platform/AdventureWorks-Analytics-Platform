@@ -45,7 +45,12 @@ class _BronzeSilverStage:
 
     def run(self, mode="full", pipeline_run_id=None, lease_guard=None):
         self.called = True
-        return {"status": "SUCCESS", "snapshot_id": SNAPSHOT, "bronze": {}, "silver": self.silver}
+        return {
+            "status": "SUCCESS",
+            "snapshot_id": SNAPSHOT,
+            "bronze": {},
+            "silver": self.silver,
+        }
 
 
 class _Audit:
@@ -171,7 +176,8 @@ def _runner(gold_job, stage=None):
     return PipelineRunner(
         health_service=_Health(),
         bootstrap_job=_Bootstrap(),
-        bronze_to_silver_pipeline=stage or _BronzeSilverStage(_published_silver()["silver"]),
+        bronze_to_silver_pipeline=stage
+        or _BronzeSilverStage(_published_silver()["silver"]),
         gold_pipeline=gold_job,
     )
 
@@ -231,12 +237,17 @@ def test_standalone_gold_with_real_silver_loader_and_fake_database(monkeypatch):
 @pytest.mark.parametrize(
     "arrange, error_type",
     [
-        (lambda db: db.publish_pointer("silver_vother", "other-snapshot"),
-         "SilverSnapshotUnavailable"),
+        (
+            lambda db: db.publish_pointer("silver_vother", "other-snapshot"),
+            "SilverSnapshotUnavailable",
+        ),
         (lambda db: None, "SilverSnapshotUnavailable"),
-        (lambda db: db.publish_pointer(
-            "silver_vpartial", SNAPSHOT, tables={"customer_clean"}),
-         "SilverSnapshotUnavailable"),
+        (
+            lambda db: db.publish_pointer(
+                "silver_vpartial", SNAPSHOT, tables={"customer_clean"}
+            ),
+            "SilverSnapshotUnavailable",
+        ),
     ],
     ids=["pointer-serves-other-snapshot", "never-published", "incomplete-schema"],
 )

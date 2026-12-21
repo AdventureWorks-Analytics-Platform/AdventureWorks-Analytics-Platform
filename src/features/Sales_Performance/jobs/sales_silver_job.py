@@ -1163,7 +1163,9 @@ class SilverTransformationJob:
                         silver_chunks.append(silver_chunk)
                     staged_silver_chunk = silver_chunk.copy()
                     if not staged_silver_chunk.empty:
-                        staged_silver_chunk["source_snapshot_id"] = resolved_source_snapshot_id
+                        staged_silver_chunk["source_snapshot_id"] = (
+                            resolved_source_snapshot_id
+                        )
                     _, attempts = self._commit_staged_batch(
                         staging.name,
                         bronze_chunk,

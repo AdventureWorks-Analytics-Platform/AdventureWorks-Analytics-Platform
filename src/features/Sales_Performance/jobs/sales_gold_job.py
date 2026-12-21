@@ -1237,9 +1237,7 @@ class SalesGoldJob:
                 report["gold_run_id"] = identity.gold_run_id
                 report["source_snapshot_id"] = identity.source_snapshot_id
             else:
-                frames, fact_batches = self._build_frames(
-                    gated_snapshot_id, identity
-                )
+                frames, fact_batches = self._build_frames(gated_snapshot_id, identity)
                 report = dict(self.validator(frames, GOLD_TABLE_SPECS, identity))
             if not report.get("validation_passed", False):
                 message = report.get("error_message")

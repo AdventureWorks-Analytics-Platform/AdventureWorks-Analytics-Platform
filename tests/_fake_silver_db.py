@@ -120,7 +120,9 @@ class _Cursor:
                     )
                 ]
             return
-        if text.startswith("SELECT candidate_schema FROM silver.silver_current_pointer"):
+        if text.startswith(
+            "SELECT candidate_schema FROM silver.silver_current_pointer"
+        ):
             if state["pointer"]:
                 self._rows = [(state["pointer"]["candidate_schema"],)]
             return
