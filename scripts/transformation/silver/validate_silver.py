@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from src.shared.connectors.postgres_connector import PostgreSQLConnector
+from src.shared.ingestion.postgres_publish_service import published_silver_schema
 
 
 TABLE_CHECKS = {
@@ -45,29 +46,29 @@ TABLE_CHECKS = {
 
 JOIN_CHECKS = {
     "detail_to_header": (
-        "SELECT COUNT(*) FROM silver.sales_order_detail_clean detail "
-        "LEFT JOIN silver.sales_order_header_clean header "
+        "SELECT COUNT(*) FROM {silver}.sales_order_detail_clean detail "
+        "LEFT JOIN {silver}.sales_order_header_clean header "
         "ON detail.sales_order_id = header.sales_order_id "
         "WHERE header.sales_order_id IS NULL"
     ),
     "detail_to_product": (
-        "SELECT COUNT(*) FROM silver.sales_order_detail_clean detail "
-        "LEFT JOIN silver.product_clean product ON detail.product_id = product.product_id "
+        "SELECT COUNT(*) FROM {silver}.sales_order_detail_clean detail "
+        "LEFT JOIN {silver}.product_clean product ON detail.product_id = product.product_id "
         "WHERE product.product_id IS NULL"
     ),
     "header_to_customer": (
-        "SELECT COUNT(*) FROM silver.sales_order_header_clean header "
-        "LEFT JOIN silver.customer_clean customer ON header.customer_id = customer.customer_id "
+        "SELECT COUNT(*) FROM {silver}.sales_order_header_clean header "
+        "LEFT JOIN {silver}.customer_clean customer ON header.customer_id = customer.customer_id "
         "WHERE customer.customer_id IS NULL"
     ),
     "header_to_territory": (
-        "SELECT COUNT(*) FROM silver.sales_order_header_clean header "
-        "LEFT JOIN silver.sales_territory_clean territory ON header.territory_id = territory.territory_id "
+        "SELECT COUNT(*) FROM {silver}.sales_order_header_clean header "
+        "LEFT JOIN {silver}.sales_territory_clean territory ON header.territory_id = territory.territory_id "
         "WHERE header.territory_id IS NOT NULL AND territory.territory_id IS NULL"
     ),
     "header_to_salesperson": (
-        "SELECT COUNT(*) FROM silver.sales_order_header_clean header "
-        "LEFT JOIN silver.sales_person_clean person ON header.salesperson_id = person.salesperson_id "
+        "SELECT COUNT(*) FROM {silver}.sales_order_header_clean header "
+        "LEFT JOIN {silver}.sales_person_clean person ON header.salesperson_id = person.salesperson_id "
         "WHERE header.salesperson_id IS NOT NULL AND person.salesperson_id IS NULL"
     ),
 }
@@ -78,17 +79,18 @@ def _count(pg: PostgreSQLConnector, query: str) -> int:
 
 
 def validate(pg: PostgreSQLConnector) -> dict[str, Any]:
+    silver = published_silver_schema(pg)
     tables = {}
     for table, config in TABLE_CHECKS.items():
         bronze_count = _count(pg, f'SELECT COUNT(*) FROM bronze."{config["bronze"]}"')
-        silver_count = _count(pg, f'SELECT COUNT(*) FROM silver."{table}"')
+        silver_count = _count(pg, f'SELECT COUNT(*) FROM "{silver}"."{table}"')
         duplicate_count = _count(
             pg,
-            f'SELECT COUNT(*) FROM (SELECT "{config["key"]}" FROM silver."{table}" '
+            f'SELECT COUNT(*) FROM (SELECT "{config["key"]}" FROM "{silver}"."{table}" '
             f'GROUP BY "{config["key"]}" HAVING COUNT(*) > 1) duplicates',
         )
         null_counts = {
-            column: _count(pg, f'SELECT COUNT(*) FROM silver."{table}" WHERE "{column}" IS NULL')
+            column: _count(pg, f'SELECT COUNT(*) FROM "{silver}"."{table}" WHERE "{column}" IS NULL')
             for column in config["not_null"]
         }
         tables[table] = {
@@ -100,7 +102,7 @@ def validate(pg: PostgreSQLConnector) -> dict[str, Any]:
             "null_counts": null_counts,
         }
 
-    joins = {name: _count(pg, query) for name, query in JOIN_CHECKS.items()}
+    joins = {name: _count(pg, query.format(silver=silver)) for name, query in JOIN_CHECKS.items()}
     passed = all(
         result["no_unexpected_row_loss"]
         and result["duplicate_key_groups"] == 0

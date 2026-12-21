@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from src.shared.connectors.postgres_connector import PostgreSQLConnector
+from src.shared.ingestion.postgres_publish_service import published_silver_schema
 
 
 KPI_QUERY = """
@@ -30,8 +31,8 @@ SELECT
     COALESCE(SUM(detail.order_qty * detail.unit_price - detail.line_total), 0),
     COALESCE(SUM(detail.unit_price * detail.order_qty), 0),
     COUNT(DISTINCT header.customer_id)
-FROM silver.sales_order_detail_clean detail
-JOIN silver.sales_order_header_clean header
+FROM {silver}.sales_order_detail_clean detail
+JOIN {silver}.sales_order_header_clean header
   ON detail.sales_order_id = header.sales_order_id
 """
 
@@ -63,7 +64,8 @@ def _variance(actual: float, expected: float) -> float:
 
 def validate(pg: PostgreSQLConnector) -> dict[str, Any]:
     gold = _metrics(pg.fetch_results(KPI_QUERY)[0])
-    baseline = _metrics(pg.fetch_results(BASELINE_QUERY)[0])
+    baseline_query = BASELINE_QUERY.format(silver=published_silver_schema(pg))
+    baseline = _metrics(pg.fetch_results(baseline_query)[0])
     comparisons = {
         name: {
             "gold": round(gold[name], 6),

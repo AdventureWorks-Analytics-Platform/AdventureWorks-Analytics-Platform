@@ -364,6 +364,16 @@ class SilverCandidateCollisionError(ValueError):
     """Raised when a Silver candidate name equals the published pointer target."""
 
 
+def published_silver_schema(connection: PostgreSQLConnector) -> str:
+    """Return the schema the Silver pointer serves; raise if never published."""
+    with connection.connection.cursor() as cursor:
+        schema = PostgresSilverPublishService._current_pointer_schema(cursor)
+    if schema is None:
+        raise SilverSnapshotUnavailable("Silver has never been published")
+    PostgresPublishService._validate_identifier(schema)
+    return schema
+
+
 def silver_candidate_schema_name(
     source_snapshot_id: str, run_id: str | None = None
 ) -> str:
