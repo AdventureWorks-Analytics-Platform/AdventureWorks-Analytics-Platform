@@ -374,7 +374,9 @@ class SilverTransformationJob:
             normalized = json.dumps(payload, default=str, sort_keys=True)
             return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
-        output["_record_hash"] = output.apply(_record_hash, axis=1)
+        # Bronze already hashed every row; hash again only when it did not.
+        if "_record_hash" not in output or output["_record_hash"].isna().any():
+            output["_record_hash"] = output.apply(_record_hash, axis=1)
         return output
 
     def read_chunks(
@@ -406,7 +408,7 @@ class SilverTransformationJob:
         from scripts.transformation.silver.sales_silver_clean import _warehouse_engine
         from src.shared.connectors.postgres_connector import PostgreSQLConnector
 
-        with PostgreSQLConnector() as pg_conn:
+        with PostgreSQLConnector(settings=self.settings) as pg_conn:
             engine = _warehouse_engine(pg_conn.connection)
             try:
                 for batch_number, chunk in enumerate(

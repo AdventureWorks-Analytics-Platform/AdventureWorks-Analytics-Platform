@@ -1,4 +1,6 @@
 import dataclasses
+from contextlib import nullcontext
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -94,6 +96,26 @@ def test_missing_person_dependency_fails_closed():
         job.run()
 
 
+def _use_fake_connection(monkeypatch):
+    monkeypatch.setattr(
+        "src.shared.connectors.postgres_connector.PostgreSQLConnector",
+        lambda settings: nullcontext(SimpleNamespace(connection=None)),
+    )
+
+
+def test_silver_job_reuses_bronze_hash_and_fills_missing_ones():
+    job = SalesSilverJob(settings=SimpleNamespace(batch_size=10))
+    frame = pd.DataFrame({"ProductID": [1, 2], "_record_hash": ["a", "b"]})
+
+    reused = job._with_batch_lineage(frame, "product")
+    filled = job._with_batch_lineage(
+        frame.assign(_record_hash=["a", None]), "product"
+    )
+
+    assert reused["_record_hash"].tolist() == ["a", "b"]
+    assert filled["_record_hash"].map(len).eq(64).all()
+
+
 def test_silver_job_reads_chunks_with_batch_size_and_stable_order(monkeypatch):
     recorded = {}
 
@@ -121,6 +143,7 @@ def test_silver_job_reads_chunks_with_batch_size_and_stable_order(monkeypatch):
         ]
 
     monkeypatch.setattr("pandas.read_sql_query", fake_read_sql_query)
+    _use_fake_connection(monkeypatch)
     job = SalesSilverJob(settings=type("Settings", (), {"batch_size": 2500})())
 
     rows = list(job.read_chunks("sales_order_header", "bronze.sales_order_header"))
@@ -154,6 +177,7 @@ def test_silver_job_assigns_deterministic_batch_identity_and_record_hashes(monke
         ]
 
     monkeypatch.setattr("pandas.read_sql_query", fake_read_sql_query)
+    _use_fake_connection(monkeypatch)
     job = SalesSilverJob(settings=type("Settings", (), {"batch_size": 2500})())
 
     rows = list(
