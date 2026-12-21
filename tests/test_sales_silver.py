@@ -53,6 +53,33 @@ def test_clean_customer_uses_account_number_for_store_customers():
     assert result.iloc[0]["customer_name_source"] == "ACCOUNT"
 
 
+def test_clean_customer_with_store_and_contact_person_is_a_store():
+    customers = pd.DataFrame(
+        {
+            "CustomerID": [1, 2],
+            "PersonID": [101, 102],
+            "StoreID": [None, 202],
+            "TerritoryID": [1, 1],
+            "AccountNumber": ["AW000001", "AW000002"],
+            "_source_system": ["AdventureWorks2012"] * 2,
+            "_load_date": ["2026-09-08"] * 2,
+        }
+    )
+    people = pd.DataFrame(
+        {
+            "BusinessEntityID": [101, 102],
+            "FirstName": ["Ada", "Grace"],
+            "LastName": ["Lovelace", "Hopper"],
+        }
+    )
+
+    result = clean_customer(customers, people)
+
+    assert result["customer_type"].tolist() == ["INDIVIDUAL", "STORE"]
+    assert result["customer_name"].tolist() == ["Ada Lovelace", "AW000002"]
+    assert result["customer_name_source"].tolist() == ["PERSON", "ACCOUNT"]
+
+
 def test_clean_customer_fails_closed_for_unresolved_individual():
     customers = pd.DataFrame(
         {

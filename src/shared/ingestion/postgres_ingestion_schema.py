@@ -4,6 +4,18 @@ from src.shared.connectors.postgres_connector import PostgreSQLConnector
 
 PLATFORM_SCHEMA_VERSION = "6"
 
+WRITER_LEASE_TABLE_DDL = """
+    CREATE TABLE IF NOT EXISTS bronze.pipeline_writer_lease (
+        lease_name VARCHAR(64) PRIMARY KEY
+            CHECK (lease_name = 'global'),
+        owner_id VARCHAR(255) NOT NULL,
+        pipeline_run_id VARCHAR(128),
+        acquired_at TIMESTAMPTZ NOT NULL,
+        heartbeat_at TIMESTAMPTZ NOT NULL,
+        expires_at TIMESTAMPTZ NOT NULL
+    )
+"""
+
 
 def ensure_ingestion_schema(settings: Settings | None = None) -> dict[str, object]:
     """Apply non-destructive platform metadata DDL and record its version.
@@ -78,19 +90,7 @@ def ensure_ingestion_schema(settings: Settings | None = None) -> dict[str, objec
             )
             """
         )
-        connection.execute_query(
-            """
-            CREATE TABLE IF NOT EXISTS bronze.pipeline_writer_lease (
-                lease_name VARCHAR(64) PRIMARY KEY
-                    CHECK (lease_name = 'global'),
-                owner_id VARCHAR(255) NOT NULL,
-                pipeline_run_id VARCHAR(128),
-                acquired_at TIMESTAMPTZ NOT NULL,
-                heartbeat_at TIMESTAMPTZ NOT NULL,
-                expires_at TIMESTAMPTZ NOT NULL
-            )
-            """
-        )
+        connection.execute_query(WRITER_LEASE_TABLE_DDL)
         connection.execute_query(
             """
             CREATE TABLE IF NOT EXISTS bronze.dbt_candidate_validation (

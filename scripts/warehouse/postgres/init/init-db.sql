@@ -121,12 +121,6 @@ CREATE TABLE IF NOT EXISTS bronze.rejected_records (
     UNIQUE (run_id, load_id, batch_id, record_key, source_hash)
 );
 
--- Grant permissions (if needed, adjust as per your setup)
-GRANT ALL PRIVILEGES ON SCHEMA bronze TO postgres;
-GRANT ALL PRIVILEGES ON SCHEMA bronze_staging TO postgres;
-GRANT ALL PRIVILEGES ON SCHEMA silver TO postgres;
-GRANT ALL PRIVILEGES ON SCHEMA gold TO postgres;
-
 -- Insert schema version records
 INSERT INTO bronze.schema_version (schema_name, version) VALUES ('bronze', '1.0.0') ON CONFLICT DO NOTHING;
 INSERT INTO bronze.schema_version (schema_name, version) VALUES ('silver', '1.0.0') ON CONFLICT DO NOTHING;

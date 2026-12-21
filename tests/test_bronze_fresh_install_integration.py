@@ -6,17 +6,20 @@ starts empty and relies on the platform bootstrap alone.
 """
 
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pandas as pd
 import psycopg2
 import pytest
 
+from src.app.pipeline_runner import PipelineRunner
 from src.core.settings import get_settings
 from src.features.Sales_Performance.domain.bronze.bronze_loader import BronzeLoader
 from src.features.Sales_Performance.domain.bronze.bronze_validator import (
     BronzeValidator,
 )
+from src.jobs.platform_bootstrap import PlatformBootstrapJob
 from src.shared.connectors.postgres_connector import PostgreSQLConnector
 from src.shared.ingestion.audit_service import PostgresAuditService
 from src.shared.ingestion.checkpoint_manager import PostgresCheckpointManager
@@ -58,7 +61,7 @@ class _Extractor:
 
 
 @pytest.fixture(params=["docker", "plain"])
-def settings(request):
+def new_database(request):
     base = get_settings()
     name = f"aw_fresh_{uuid4().hex}"
 
@@ -80,12 +83,16 @@ def settings(request):
             connection = connect(name)
             connection.cursor().execute(INIT_SQL.read_text(encoding="utf-8"))
             connection.close()
-        fresh = base.model_copy(update={"postgres_database": name})
-        ensure_ingestion_schema(fresh)
-        yield fresh
+        yield base.model_copy(update={"postgres_database": name})
     finally:
         admin.cursor().execute(f'DROP DATABASE "{name}" WITH (FORCE)')
         admin.close()
+
+
+@pytest.fixture
+def settings(new_database):
+    ensure_ingestion_schema(new_database)
+    return new_database
 
 
 def _job(settings):
@@ -108,6 +115,17 @@ def _published_ids(settings):
     with PostgreSQLConnector(settings=settings) as connection:
         rows = connection.fetch_results('SELECT "ID" FROM bronze.customer ORDER BY 1')
     return [row[0] for row in rows]
+
+
+def test_runner_starts_on_a_database_without_platform_tables(new_database):
+    health = SimpleNamespace(check_all=lambda: {"status": "ok"})
+    pipeline = SimpleNamespace(run=lambda **_: {"status": "SUCCESS"})
+
+    result = PipelineRunner(
+        health, PlatformBootstrapJob(new_database), pipeline, settings=new_database
+    ).run()
+
+    assert result["status"] == "SUCCESS", result["error"]
 
 
 def test_bronze_publishes_on_a_fresh_database(settings):

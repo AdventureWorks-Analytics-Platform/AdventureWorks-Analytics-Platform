@@ -4,6 +4,7 @@ from threading import Event, Thread
 
 from src.core.settings import Settings, get_settings
 from src.shared.connectors.postgres_connector import PostgreSQLConnector
+from src.shared.ingestion.postgres_ingestion_schema import WRITER_LEASE_TABLE_DDL
 
 
 class WriterLeaseError(RuntimeError):
@@ -31,6 +32,9 @@ class PostgresWriterLease:
     def acquire(self, owner_id: str, pipeline_run_id: str | None = None) -> None:
         self._validate_owner_id(owner_id)
         with PostgreSQLConnector(settings=self.settings) as connection:
+            # The lease is taken before bootstrap, so a new database has no table yet.
+            connection.execute_query("CREATE SCHEMA IF NOT EXISTS bronze")
+            connection.execute_query(WRITER_LEASE_TABLE_DDL)
             cursor = connection.execute_query(
                 """
                 INSERT INTO bronze.pipeline_writer_lease
