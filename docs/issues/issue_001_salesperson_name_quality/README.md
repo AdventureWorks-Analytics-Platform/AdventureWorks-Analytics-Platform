@@ -70,7 +70,9 @@ Gold Layer:
 
 ### Files Modified
 
-#### 1. **scripts/fix_salesperson_names.py** (NEW)
+#### 1. **scripts/fix_salesperson_names.py** (REMOVED)
+Removed 2026-12-21: the normal pipeline now joins Person names, and the script wrote to old tables.
+
 **Purpose**: Orchestration script to rebuild layers
 
 **Steps**:
@@ -155,7 +157,6 @@ salesperson_id | salesperson_name
 ## Files in This Issue
 
 ### Code Files
-- `fix_salesperson_names.py` - Orchestration script
 - `extract_person.py` - Person data extraction
 - `sales_silver_clean.py` - Modified Silver transformation (with Person join)
 

@@ -7,9 +7,6 @@ docs/issues/issue_001_salesperson_name_quality/
 │
 ├── README.md                                    [START HERE - Issue Overview]
 │
-├── code/
-│   └── fix_salesperson_names.py                [Orchestration script]
-│
 ├── docs/
 │   ├── ROOT_CAUSE_ANALYSIS.md                  [Why it happened]
 │   ├── DATA_EXTRACTION_SCHEMA_ANALYSIS.md      [How data flows]
@@ -33,16 +30,14 @@ docs/issues/issue_001_salesperson_name_quality/
 
 ### 👨‍💻 For Code Review
 1. Read: **CODE_CHANGES_SUMMARY.md** (5 min)
-2. Then: Run **fix_salesperson_names.py** (2 min execution)
 
 ### 🧪 For Validation
 1. Read: **VALIDATION_RESULTS.md** (10 min)
 2. Then: Run queries from "Detailed Validation Queries" section
 
 ### 🔧 For Fixing Again
-1. Copy: **code/fix_salesperson_names.py** to project root scripts/
-2. Run: `python scripts/fix_salesperson_names.py`
-3. Verify: Query gold.dim_salesperson and confirm names
+1. Run the normal pipeline: `python main.py`
+2. Verify: Query gold.dim_salesperson and confirm names
 
 ---
 
@@ -58,16 +53,6 @@ docs/issues/issue_001_salesperson_name_quality/
 - Links to detailed docs
 **Read Time**: 2-3 minutes  
 **For**: Anyone wanting quick overview
-
-### code/fix_salesperson_names.py
-**Purpose**: Runnable fix script  
-**Contents**:
-- Complete Python orchestration
-- 4-step process: verify → rebuild Silver → rebuild Gold → validate
-- Ready to execute
-- Produces terminal output with status indicators
-**Usage**: `python fix_salesperson_names.py`  
-**For**: Actually fixing the issue
 
 ### ROOT_CAUSE_ANALYSIS.md
 **Purpose**: Deep dive into why names were missing  
@@ -139,7 +124,7 @@ docs/issues/issue_001_salesperson_name_quality/
 |------|------|--------|
 | sales_silver_clean.py | Modified | ✅ |
 | sales_bronze_ingestion_job.py | Modified | ✅ |
-| fix_salesperson_names.py | New | ✅ |
+| fix_salesperson_names.py | Removed 2026-12-21 | ✅ |
 | extract_person.py | New (Prepared) | ✅ |
 
 ### Testing Summary
@@ -188,9 +173,8 @@ docs/issues/issue_001_salesperson_name_quality/
 
 ### Scenario 4: "I need to apply the fix again"
 ```
-1. Copy: code/fix_salesperson_names.py
-2. Run: python fix_salesperson_names.py
-3. Verify: Query gold.dim_salesperson
+1. Run: python main.py
+2. Verify: Query gold.dim_salesperson
 → Fix is complete
 ```
 
@@ -209,7 +193,6 @@ docs/issues/issue_001_salesperson_name_quality/
 ### Related Source Code
 - **Silver transformation**: `scripts/transformation/silver/sales_silver_clean.py`
 - **Bronze ingestion**: `src/features/Sales_Performance/jobs/sales_bronze_ingestion_job.py`
-- **Fix script**: `scripts/fix_salesperson_names.py`
 
 ### Related Configuration
 - **Pipeline config**: `config/` (in project root)

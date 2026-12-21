@@ -2,7 +2,9 @@
 
 ## Files Modified in This Issue
 
-### 1. **scripts/fix_salesperson_names.py** (NEW)
+### 1. **scripts/fix_salesperson_names.py** (REMOVED)
+Removed 2026-12-21: the normal pipeline now joins Person names, and the script wrote to old tables.
+
 **Purpose**: Orchestration script to fix salesperson names
 
 **Location**: Project root → scripts/
@@ -156,8 +158,6 @@ All documentation is organized in:
 ```
 docs/issues/issue_001_salesperson_name_quality/
 ├── README.md                           (Issue overview)
-├── code/
-│   └── fix_salesperson_names.py       (Orchestration script)
 ├── docs/
 │   ├── ROOT_CAUSE_ANALYSIS.md         (Root cause investigation)
 │   └── DATA_EXTRACTION_SCHEMA_ANALYSIS.md (Schema & data flow)

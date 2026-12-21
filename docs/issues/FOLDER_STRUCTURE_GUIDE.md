@@ -12,9 +12,6 @@ docs/
 │       ├── README.md                          ⭐ START HERE - Issue Summary
 │       ├── FILE_STRUCTURE.md                  📋 Navigation Guide
 │       │
-│       ├── code/                              💻 CODE
-│       │   └── fix_salesperson_names.py       [Orchestration script]
-│       │
 │       ├── docs/                              📖 DOCUMENTATION
 │       │   ├── ROOT_CAUSE_ANALYSIS.md         [Why it happened]
 │       │   ├── DATA_EXTRACTION_SCHEMA_ANALYSIS.md [How data flows]
@@ -74,12 +71,6 @@ issue_NNN_short_description/
 │   ├─ Usage scenarios
 │   └─ Cross-references
 │
-├── 💻 code/
-│   └── 📄 fix_salesperson_names.py
-│        ├─ Main orchestration script
-│        ├─ 4 functions for the fix
-│        ├─ Validation step built-in
-│        └─ Ready to execute
 │
 ├── 📖 docs/
 │   ├── 📄 ROOT_CAUSE_ANALYSIS.md
@@ -156,8 +147,8 @@ code docs\issues\issue_001_salesperson_name_quality\README.md
 # See what files were changed
 code docs\issues\issue_001_salesperson_name_quality\docs\CODE_CHANGES_SUMMARY.md
 
-# Run the fix
-python docs\issues\issue_001_salesperson_name_quality\code\fix_salesperson_names.py
+# Apply the fix: run the normal pipeline
+python main.py
 ```
 
 ---
