@@ -80,6 +80,29 @@ def test_clean_customer_with_store_and_contact_person_is_a_store():
     assert result["customer_name_source"].tolist() == ["PERSON", "ACCOUNT"]
 
 
+def test_clean_customer_accepts_ids_stored_as_text_by_bronze():
+    customers = pd.DataFrame(
+        {
+            "CustomerID": [1, 2],
+            "PersonID": ["101.0", None],
+            "StoreID": [None, None],
+            "TerritoryID": ["1", "1"],
+            "AccountNumber": ["AW000001", "AW000002"],
+            "_source_system": ["AdventureWorks2012"] * 2,
+            "_load_date": ["2026-09-08"] * 2,
+        }
+    )
+    people = pd.DataFrame(
+        {"BusinessEntityID": [101], "FirstName": ["Ada"], "LastName": ["Lovelace"]}
+    )
+
+    result = clean_customer(customers, people)
+
+    assert result["customer_name"].tolist() == ["Ada Lovelace", "AW000002"]
+    for column in ("person_id", "store_id", "territory_id"):
+        assert pd.api.types.is_numeric_dtype(result[column])
+
+
 def test_clean_customer_fails_closed_for_unresolved_individual():
     customers = pd.DataFrame(
         {

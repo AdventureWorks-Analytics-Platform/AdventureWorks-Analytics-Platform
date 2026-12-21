@@ -44,6 +44,12 @@ def _rename_columns(frame: pd.DataFrame, mapping: Dict[str, str]) -> pd.DataFram
     return frame.rename(columns={source: target for source, target in mapping.items() if source in frame.columns})
 
 
+def _numeric_ids(frame: pd.DataFrame, columns: list[str]) -> None:
+    # Bronze stores a nullable ID as text when its first batch was all NULL.
+    for column in columns:
+        frame[column] = pd.to_numeric(frame[column])
+
+
 def _deduplicate(frame: pd.DataFrame, key: str) -> pd.DataFrame:
     if key not in frame.columns:
         return frame.reset_index(drop=True)
@@ -97,6 +103,7 @@ def clean_sales_order_header(frame: pd.DataFrame) -> pd.DataFrame:
             "_load_date": "_load_date",
         },
     )
+    _numeric_ids(result, ["customer_id", "salesperson_id", "territory_id"])
     for column in ["order_date", "due_date", "ship_date"]:
         result[column] = pd.to_datetime(result[column], errors="coerce").dt.date
     for column in ["subtotal", "tax_amt", "freight", "total_due"]:
@@ -149,6 +156,7 @@ def clean_customer(
             "_load_date": "_load_date",
         },
     ).reset_index(drop=True)  # merge() below renumbers rows; keep the mask aligned
+    _numeric_ids(result, ["person_id", "store_id", "territory_id"])
     # A store can also have a PersonID: its contact person.
     individual_mask = result["person_id"].notna() & result["store_id"].isna()
     result["customer_type"] = individual_mask.map(
@@ -267,6 +275,7 @@ def clean_sales_person(frame: pd.DataFrame, person_frame: pd.DataFrame = None) -
             f"{missing}."
         )
 
+    _numeric_ids(result, ["territory_id"])
     for column in ["sales_quota", "bonus", "commission_pct"]:
         if column in result.columns:
             result[column] = pd.to_numeric(result[column], errors="coerce")
