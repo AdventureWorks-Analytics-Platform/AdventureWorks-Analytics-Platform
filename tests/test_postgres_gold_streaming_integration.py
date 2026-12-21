@@ -1,3 +1,5 @@
+import pandas as pd
+import psycopg2
 import pytest
 
 from src.shared.connectors.postgres_connector import PostgreSQLConnector
@@ -10,7 +12,7 @@ from src.features.Sales_Performance.jobs.sales_gold_job import (
 )
 from scripts.warehouse.postgres.gold.sales_gold_load import _PostgresGoldReader
 from src.core.settings import get_settings
-from tests.test_gold_validation import _frames
+from tests._gold_frames import _fact, _frames
 
 
 pytestmark = [
@@ -144,3 +146,77 @@ def test_streaming_candidate_writes_batches_validates_and_retries_idempotently()
                 connection.execute_query(
                     "DELETE FROM silver.silver_current_pointer WHERE pointer_id = 1"
                 )
+
+
+def _validate(fact, **options):
+    """Store the fact rows in a real candidate and validate it there."""
+    service = PostgresGoldCandidateService()
+    identity = GoldExecutionIdentity.create("pipeline-validate", "silver-validate")
+    dimensions = {k: v for k, v in _frames().items() if k != "fact_sales"}
+    candidate = service.prepare_streaming_candidate(
+        dimensions, identity, GOLD_TABLE_SPECS
+    )
+    schema = candidate["candidate_schema"]
+    fact = fact.assign(
+        gold_version=candidate["gold_version"],
+        source_snapshot_id=identity.source_snapshot_id,
+    )
+    try:
+        with PostgreSQLConnector() as pg:
+            with pg.connection.cursor() as cursor:
+                service.constraint_service._insert_frame(
+                    cursor, schema, "fact_sales", fact
+                )
+            pg.connection.commit()
+        return service.constraint_service.validate_candidate(
+            candidate, GOLD_TABLE_SPECS, **options
+        )
+    finally:
+        with PostgreSQLConnector() as pg:
+            pg.execute_query(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
+
+
+BASELINE = {
+    "total_revenue": 18,
+    "total_orders": 1,
+    "total_line_items": 1,
+    "total_units": 2,
+    "discount_amount": 2,
+    "customer_count": 1,
+}
+
+
+def test_validation_passes_a_valid_fact_with_a_matching_baseline():
+    report = _validate(_fact(), silver_kpi_baseline=BASELINE)
+
+    assert report["validation_passed"] is True
+    assert report["issues"] == []
+
+
+@pytest.mark.parametrize(
+    ("overrides", "issue"),
+    [
+        ({"customer_id": 999}, "orphan references in fact_sales.customer_id: 1"),
+        ({"order_date_id": None}, "fact_sales.order_date_id contains 1 required NULL"),
+        ({"discount_amount": 1.0}, "invalid measures"),
+        ({"net_sales": 19.0}, "invalid measures"),
+        ({"line_total": -1.0, "net_sales": -1.0}, "invalid measures"),
+    ],
+)
+def test_validation_rejects_bad_fact_rows(overrides, issue):
+    report = _validate(_fact(**overrides))
+
+    assert report["validation_passed"] is False
+    assert any(issue in item for item in report["issues"]), report["issues"]
+
+
+def test_zero_kpi_baseline_requires_zero_candidate():
+    report = _validate(_fact(), silver_kpi_baseline={"total_revenue": 0})
+
+    assert report["kpi_passed"] is False
+    assert report["validation_passed"] is False
+
+
+def test_candidate_primary_key_rejects_duplicate_fact_rows():
+    with pytest.raises(psycopg2.errors.UniqueViolation):
+        _validate(pd.concat([_fact(), _fact()], ignore_index=True))

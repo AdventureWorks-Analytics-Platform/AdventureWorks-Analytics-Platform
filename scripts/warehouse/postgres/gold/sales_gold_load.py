@@ -264,9 +264,6 @@ class _PostgresGoldPublisher:
         self.candidate_service = PostgresGoldCandidateService(settings=settings)
         self.publish_service = PostgresGoldPublishService(settings=settings)
 
-    def prepare(self, frames, identity, specs):
-        return self.candidate_service.prepare_candidate(frames, identity, specs)
-
     def prepare_streaming(self, frames, identity, specs):
         return self.candidate_service.prepare_streaming_candidate(frames, identity, specs)
 

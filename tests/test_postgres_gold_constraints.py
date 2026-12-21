@@ -9,7 +9,7 @@ from src.features.Sales_Performance.jobs.sales_gold_job import (
     GoldConstraintManager,
     GoldExecutionIdentity,
 )
-from tests.test_gold_validation import _frames
+from tests._gold_frames import _frames
 
 
 class _Cursor:

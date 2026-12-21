@@ -8,7 +8,6 @@ from scripts.warehouse.postgres.gold.sales_gold_load import (
 from src.features.Sales_Performance.jobs.sales_gold_job import (
     FactBatch,
     build_fact_batch,
-    stable_key_batch_query,
 )
 
 
@@ -36,19 +35,6 @@ def _headers():
             "salesperson_id": [None],
         }
     )
-
-
-def test_stable_key_query_uses_inclusive_upper_exclusive_lower_bounds():
-    query = stable_key_batch_query(
-        "silver.sales_order_detail_clean",
-        "sales_order_detail_id",
-        10,
-        20,
-    )
-
-    assert '"sales_order_detail_id" > 10' in query
-    assert '"sales_order_detail_id" <= 20' in query
-    assert "OFFSET" not in query.upper()
 
 
 def test_build_fact_batch_preserves_order_and_deterministic_identity():

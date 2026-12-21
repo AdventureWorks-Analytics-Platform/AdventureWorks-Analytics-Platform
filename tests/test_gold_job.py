@@ -31,15 +31,28 @@ def _silver_result(snapshot_id="silver-1"):
 
 
 class _Publisher:
-    def __init__(self):
-        self.prepared = None
+    def __init__(self, report=None, on_write=None):
+        self.report = report or {"validation_passed": True}
+        self.on_write = on_write
+        self.fact_keys = []
         self.published = False
 
-    def prepare(self, frames, identity, specs):
-        self.prepared = (frames, identity, specs)
-        return {"candidate_schema": "gold_v001", "staging_identity": "candidate-1"}
+    def prepare_streaming(self, frames, identity, specs):
+        assert "fact_sales" not in frames
+        return {"candidate_schema": "gold_v001", "frames": frames}
 
-    def publish(self, candidate, identity):
+    def write_fact_batch(self, candidate, batch, identity):
+        self.fact_keys.extend(batch.dataframe["sales_order_detail_id"])
+        if self.on_write:
+            self.on_write(batch)
+
+    def validate_candidate(self, candidate, identity, specs):
+        return self.report
+
+    def finalize_streaming(self, candidate, specs):
+        return {"constraints_verified": True}
+
+    def publish(self, candidate, **kwargs):
         self.published = True
         return {
             "gold_version": "v001",
@@ -56,12 +69,9 @@ class _Constraints:
 
 def _job(
     publisher=None,
-    validator=None,
-    calls=None,
-    fact_batch_writer=None,
     checkpoint_manager=None,
 ):
-    calls = calls if calls is not None else []
+    calls = []
     publisher = publisher or _Publisher()
 
     def reader(table, *, source_snapshot_id):
@@ -89,14 +99,6 @@ def _job(
             )
 
         return builder
-
-    def validate(frames, specs, identity):
-        calls.append(("validate", identity.source_snapshot_id))
-        return (
-            validator(frames, specs, identity)
-            if validator
-            else {"validation_passed": True}
-        )
 
     fact_frame = pd.DataFrame(
         {
@@ -133,11 +135,9 @@ def _job(
         SalesGoldJob(
             reader=reader,
             builders=builders,
-            validator=validate,
             constraint_manager=_Constraints(),
             publisher=publisher,
             fact_batch_reader=fact_batch_reader,
-            fact_batch_writer=fact_batch_writer,
             checkpoint_manager=checkpoint_manager,
         ),
         calls,
@@ -187,19 +187,14 @@ def test_gold_job_builds_six_tables_and_propagates_snapshot_identity():
         "read",
         "build",
         "fact_batch",
-        "validate",
     ]
 
 
 def test_gold_validation_failure_does_not_publish():
-    publisher = _Publisher()
-    job, _, _ = _job(
-        publisher=publisher,
-        validator=lambda *_: {
-            "validation_passed": False,
-            "error_message": "duplicate fact key",
-        },
+    publisher = _Publisher(
+        {"validation_passed": False, "error_message": "duplicate fact key"}
     )
+    job, _, _ = _job(publisher=publisher)
 
     result = job.run(
         pipeline_snapshot_id="pipeline-9",
@@ -208,7 +203,6 @@ def test_gold_validation_failure_does_not_publish():
 
     assert result["status"] == "FAILED"
     assert result["error_message"] == "duplicate fact key"
-    assert publisher.prepared is None
     assert publisher.published is False
 
 
@@ -246,8 +240,8 @@ def test_fact_commit_precedes_checkpoint_advance():
     events = []
     checkpoint_manager = CheckpointManager()
 
-    def writer(batch, identity):
-        events.append(("commit", batch.batch_id, identity.gold_load_id))
+    def on_write(batch):
+        events.append(("commit", batch.batch_id))
 
     original_mark = checkpoint_manager.mark_committed
     original_advance = checkpoint_manager.advance
@@ -263,7 +257,7 @@ def test_fact_commit_precedes_checkpoint_advance():
     checkpoint_manager.mark_committed = mark_committed
     checkpoint_manager.advance = advance
     job, _, _ = _job(
-        fact_batch_writer=writer,
+        publisher=_Publisher(on_write=on_write),
         checkpoint_manager=checkpoint_manager,
     )
 
@@ -276,67 +270,12 @@ def test_fact_commit_precedes_checkpoint_advance():
     assert [event[0] for event in events] == ["commit", "mark_committed", "advance"]
 
 
-def test_streaming_gold_job_writes_each_batch_without_materializing_fact_frame():
-    class StreamingPublisher(_Publisher):
-        def __init__(self):
-            super().__init__()
-            self.fact_keys = []
-            self.validated = False
-            self.finalized = False
-
-        def prepare_streaming(self, frames, identity, specs):
-            assert "fact_sales" not in frames
-            self.streaming_candidate = {
-                "candidate_schema": "gold_v_stream",
-                "frames": frames,
-            }
-            return self.streaming_candidate
-
-        def write_fact_batch(self, candidate, batch, identity):
-            self.fact_keys.extend(batch.dataframe["sales_order_detail_id"].tolist())
-
-        def validate_candidate(self, candidate, identity, specs):
-            self.validated = True
-            return {
-                "validation_passed": True,
-                "kpi_passed": True,
-                "kpi_report": {"kpi_passed": True, "actual": {}},
-            }
-
-        def finalize_streaming(self, candidate, specs):
-            self.finalized = True
-            return {"constraints_verified": True}
-
-    publisher = StreamingPublisher()
-    job, _, _ = _job(publisher=publisher)
-    template = pd.DataFrame(
-        {
-            "sales_order_detail_id": [1],
-            "sales_order_id": [1],
-            "order_date_id": [20200101],
-            "customer_id": [1],
-            "product_id": [1],
-            "territory_id": [1],
-            "salesperson_id": [None],
-            "order_qty": [1],
-            "unit_price": [1.0],
-            "discount_amount": [0.0],
-            "line_total": [1.0],
-            "net_sales": [1.0],
-        }
-    )
+def test_gold_job_writes_each_batch_without_materializing_fact_frame():
+    job, _, publisher = _job()
+    batch = next(job.fact_batch_reader(source_snapshot_id="s", batch_size=1))
+    second = batch.dataframe.assign(sales_order_detail_id=2)
     job.fact_batch_reader = lambda **_: iter(
-        [
-            FactBatch(template, 1, 0, 1, "batch-1", "hash-1"),
-            FactBatch(
-                template.assign(sales_order_detail_id=2),
-                2,
-                1,
-                2,
-                "batch-2",
-                "hash-2",
-            ),
-        ]
+        [batch, FactBatch(second, 2, 1, 2, "batch-2", "hash-2")]
     )
 
     result = job.run(
@@ -347,6 +286,3 @@ def test_streaming_gold_job_writes_each_batch_without_materializing_fact_frame()
     assert result["status"] == "SUCCESS"
     assert result["tables"]["fact_sales"]["rows_written"] == 2
     assert publisher.fact_keys == [1, 2]
-    assert publisher.validated is True
-    assert publisher.finalized is True
-    assert "fact_sales" not in publisher.streaming_candidate["frames"]

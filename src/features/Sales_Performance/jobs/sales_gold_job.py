@@ -7,12 +7,8 @@ constraint, and publication behavior is supplied through injected dependencies.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
 import hashlib
-from contextlib import contextmanager
-from datetime import timedelta
 import logging
-import threading
 import time
 from typing import Any, Callable, Mapping
 
@@ -157,33 +153,6 @@ def build_fact_batch(
     )
 
 
-def stable_key_batch_query(
-    source_table: str,
-    ordering_key: str,
-    lower_bound: Any,
-    upper_bound: Any,
-) -> str:
-    """Return the required half-open stable-key predicate for an injected reader."""
-
-    def safe_identifier(value: str) -> bool:
-        return all(
-            part.replace("_", "").isalnum() and not part[0].isdigit()
-            for part in value.split(".")
-            if part
-        )
-
-    if not safe_identifier(source_table) or not safe_identifier(ordering_key):
-        raise ValueError("source table and ordering key must be safe identifiers")
-    lower = "NULL" if lower_bound is None else repr(lower_bound)
-    upper = "NULL" if upper_bound is None else repr(upper_bound)
-    lower_predicate = "" if lower_bound is None else f' AND "{ordering_key}" > {lower}'
-    upper_predicate = "" if upper_bound is None else f' AND "{ordering_key}" <= {upper}'
-    return (
-        f"SELECT * FROM {source_table} WHERE 1=1{lower_predicate}{upper_predicate}"
-        f' ORDER BY "{ordering_key}"'
-    )
-
-
 def validate_fact_frame(frame: pd.DataFrame) -> None:
     required = {
         "sales_order_detail_id",
@@ -220,169 +189,6 @@ def validate_fact_frame(frame: pd.DataFrame) -> None:
             lambda value: pd.notna(value) and value >= -MEASURE_TOLERANCE
         ).all():
             raise ValueError(f"fact_sales.{column} contains negative values")
-
-
-def _kpi_metrics(fact: pd.DataFrame) -> dict[str, float]:
-    total_revenue = float(pd.to_numeric(fact["net_sales"], errors="coerce").sum())
-    total_orders = float(fact["sales_order_id"].nunique())
-    total_line_items = float(len(fact))
-    total_units = float(pd.to_numeric(fact["order_qty"], errors="coerce").sum())
-    gross_sales = float(
-        (
-            pd.to_numeric(fact["unit_price"], errors="coerce")
-            * pd.to_numeric(fact["order_qty"], errors="coerce")
-        ).sum()
-    )
-    discount_amount = float(
-        pd.to_numeric(fact["discount_amount"], errors="coerce").sum()
-    )
-    return {
-        "total_revenue": total_revenue,
-        "total_orders": total_orders,
-        "total_line_items": total_line_items,
-        "total_units": total_units,
-        "average_order_value": total_revenue / total_orders if total_orders else 0.0,
-        "average_item_price": gross_sales / total_units if total_units else 0.0,
-        "discount_amount": discount_amount,
-        "discount_rate": discount_amount / gross_sales if gross_sales else 0.0,
-        "customer_count": float(fact["customer_id"].nunique()),
-    }
-
-
-def _relative_variance(actual: float, expected: float) -> float:
-    if expected == 0:
-        return 0.0 if actual == 0 else 1.0
-    return abs(actual - expected) / abs(expected)
-
-
-class GoldIntegrityValidator:
-    """Validate candidate Gold frames before constraints or publication."""
-
-    def __init__(
-        self,
-        *,
-        silver_kpi_baseline: Mapping[str, float] | None = None,
-        kpi_tolerance: float = 0.02,
-    ):
-        if kpi_tolerance < 0:
-            raise ValueError("kpi_tolerance cannot be negative")
-        self.silver_kpi_baseline = dict(silver_kpi_baseline or {})
-        self.kpi_tolerance = kpi_tolerance
-
-    def __call__(
-        self,
-        frames: Mapping[str, pd.DataFrame],
-        specs: tuple[GoldTableSpec, ...],
-        identity: GoldExecutionIdentity,
-    ) -> dict[str, Any]:
-        issues: list[str] = []
-        duplicate_counts: dict[str, int] = {}
-        orphan_counts: dict[str, int] = {}
-        for spec in specs:
-            frame = frames.get(spec.target_table)
-            if frame is None:
-                issues.append(f"missing candidate table: {spec.target_table}")
-                continue
-            try:
-                if spec.build_strategy == "full_read":
-                    validate_dimension_frame(frame, spec)
-                else:
-                    validate_fact_frame(frame)
-            except ValueError as exc:
-                issues.append(str(exc))
-                if spec.primary_key in frame.columns:
-                    duplicate_counts[spec.target_table] = int(
-                        frame[spec.primary_key].duplicated().sum()
-                    )
-
-        fact = frames.get("fact_sales")
-        if fact is not None:
-            for column, (dimension, key) in GOLD_TABLE_SPECS[-1].foreign_keys.items():
-                if column not in fact.columns or dimension not in frames:
-                    continue
-                values = fact[column].dropna()
-                known = frames[dimension][key].dropna()
-                count = int((~values.isin(known)).sum())
-                if count:
-                    orphan_counts[column] = count
-                    issues.append(f"orphan references in fact_sales.{column}: {count}")
-            required_non_null = [
-                "sales_order_id",
-                "order_date_id",
-                "customer_id",
-                "product_id",
-                "territory_id",
-                "order_qty",
-                "unit_price",
-                "line_total",
-                "net_sales",
-            ]
-            for column in required_non_null:
-                if fact[column].isna().any():
-                    issues.append(f"fact_sales.{column} contains required NULL values")
-            expected_discount = (
-                pd.to_numeric(fact["order_qty"], errors="coerce")
-                * pd.to_numeric(fact["unit_price"], errors="coerce")
-                - pd.to_numeric(fact["line_total"], errors="coerce")
-            ).round(4)
-            actual_discount = pd.to_numeric(fact["discount_amount"], errors="coerce")
-            if (
-                not expected_discount.sub(actual_discount)
-                .abs()
-                .le(MEASURE_TOLERANCE)
-                .all()
-            ):
-                issues.append(
-                    "fact_sales.discount_amount does not match approved formula"
-                )
-            if not expected_discount.ge(-MEASURE_TOLERANCE).all():
-                issues.append("fact_sales.discount_amount contains negative values")
-            if (
-                not pd.to_numeric(fact["net_sales"], errors="coerce")
-                .eq(pd.to_numeric(fact["line_total"], errors="coerce"))
-                .all()
-            ):
-                issues.append("fact_sales.net_sales does not match line_total")
-
-        kpi_report = (
-            self._validate_kpis(fact)
-            if fact is not None
-            else {
-                "kpi_passed": False,
-                "comparisons": {},
-                "issues": ["fact_sales is missing"],
-            }
-        )
-        issues.extend(kpi_report.get("issues", []))
-        return {
-            "validation_passed": not issues,
-            "issues": issues,
-            "duplicate_counts": duplicate_counts,
-            "orphan_counts": orphan_counts,
-            "kpi_passed": kpi_report["kpi_passed"],
-            "kpi_report": kpi_report,
-            "gold_run_id": identity.gold_run_id,
-            "source_snapshot_id": identity.source_snapshot_id,
-        }
-
-    def _validate_kpis(self, fact: pd.DataFrame) -> dict[str, Any]:
-        actual = _kpi_metrics(fact)
-        if not self.silver_kpi_baseline:
-            return {"kpi_passed": True, "comparisons": {}, "issues": []}
-        comparisons = {}
-        issues = []
-        for name, baseline in self.silver_kpi_baseline.items():
-            variance = _relative_variance(actual.get(name, 0.0), float(baseline))
-            passed = variance <= self.kpi_tolerance
-            comparisons[name] = {
-                "candidate": actual.get(name, 0.0),
-                "baseline": float(baseline),
-                "variance_pct": variance * 100,
-                "within_tolerance": passed,
-            }
-            if not passed:
-                issues.append(f"KPI mismatch for {name}: variance={variance:.6f}")
-        return {"kpi_passed": not issues, "comparisons": comparisons, "issues": issues}
 
 
 SILVER_TARGETS = (
@@ -424,14 +230,6 @@ class GoldConstraintError(ValueError):
 
 class GoldPublicationError(RuntimeError):
     """Raised when a candidate cannot be promoted without changing the pointer."""
-
-
-class GoldRunAlreadyActive(RuntimeError):
-    """Raised when a second Gold run attempts to enter the publication lifecycle."""
-
-
-class UnknownCommitError(TimeoutError):
-    """The client lost the outcome of an atomic write and must reconcile first."""
 
 
 class GoldConstraintManager:
@@ -552,188 +350,6 @@ class GoldConstraintManager:
                 f'REFERENCES "{candidate_schema}"."{target_table}" ("{target_column}")'
             )
         return tuple(statements)
-
-
-class GoldPublishService:
-    """Versioned Gold candidate publisher with an atomic current pointer.
-
-    This implementation is intentionally database-independent. It models the
-    transaction boundary and lifecycle rules that a PostgreSQL adapter must
-    preserve: candidates are validated first, then the pointer changes once.
-    """
-
-    def __init__(
-        self,
-        constraint_manager: GoldConstraintManager,
-        *,
-        retention: timedelta | None = None,
-    ):
-        self.constraint_manager = constraint_manager
-        self.retention = retention if retention is not None else timedelta(hours=48)
-        self._lock = threading.RLock()
-        self._active_run_id: str | None = None
-        self._version_number = 0
-        self._current_version: str | None = None
-        self._versions: dict[str, dict[str, Any]] = {}
-        self._candidates: dict[str, dict[str, Any]] = {}
-
-    @contextmanager
-    def active_run(self, run_id: str):
-        self.start_run(run_id)
-        try:
-            yield
-        finally:
-            self.finish_run(run_id)
-
-    def start_run(self, run_id: str) -> None:
-        with self._lock:
-            if self._active_run_id is not None and self._active_run_id != run_id:
-                raise GoldRunAlreadyActive(
-                    f"Gold run already active: {self._active_run_id}"
-                )
-            self._active_run_id = run_id
-
-    def finish_run(self, run_id: str) -> None:
-        with self._lock:
-            if self._active_run_id == run_id:
-                self._active_run_id = None
-
-    @property
-    def current_version(self) -> str | None:
-        with self._lock:
-            return self._current_version
-
-    def prepare(
-        self,
-        frames: Mapping[str, pd.DataFrame],
-        identity: GoldExecutionIdentity,
-        specs: tuple[GoldTableSpec, ...],
-    ) -> dict[str, Any]:
-        with self._lock:
-            self._version_number += 1
-            version = f"v{self._version_number:03d}"
-            candidate = self.constraint_manager.create_candidate_schema(
-                frames, identity, specs, gold_version=version
-            )
-            candidate.update(
-                {
-                    "gold_run_id": identity.gold_run_id,
-                    "lifecycle": "ACTIVE",
-                    "created_at": utc_now(),
-                }
-            )
-            self._candidates[version] = candidate
-            return {
-                "candidate_schema": candidate["candidate_schema"],
-                "staging_identity": candidate["staging_identity"],
-                "gold_version": version,
-                "candidate": candidate,
-            }
-
-    def publish(
-        self, prepared: Mapping[str, Any], identity: GoldExecutionIdentity
-    ) -> dict[str, Any]:
-        version = prepared.get("gold_version")
-        if not isinstance(version, str):
-            raise GoldPublicationError("candidate version is missing")
-        with self._lock:
-            candidate = self._candidates.get(version)
-            if candidate is None or candidate is not prepared.get("candidate"):
-                raise GoldPublicationError("candidate is not owned by this publisher")
-            if candidate.get("gold_run_id") != identity.gold_run_id:
-                raise GoldPublicationError("candidate identity does not match Gold run")
-            report = self.constraint_manager.verify(candidate, GOLD_TABLE_SPECS)
-            if not report["constraints_verified"]:
-                raise GoldPublicationError("candidate constraints are not verified")
-            previous = self._current_version
-            published = dict(candidate)
-            published.update(
-                {
-                    "lifecycle": "PUBLISHED",
-                    "published_at": utc_now(),
-                    "previous_version": previous,
-                }
-            )
-            # Pointer and version become visible together under the same lock.
-            self._versions[version] = published
-            self._current_version = version
-            candidate["lifecycle"] = "PUBLISHED"
-            return {
-                "gold_version": version,
-                "candidate_schema": candidate["candidate_schema"],
-                "previous_version": previous,
-                "kpi_passed": True,
-                "published": True,
-            }
-
-    def mark_failed(self, prepared: Mapping[str, Any]) -> None:
-        version = prepared.get("gold_version")
-        if not isinstance(version, str):
-            raise GoldPublicationError("candidate version is missing")
-        with self._lock:
-            candidate = self._candidates.get(version)
-            if candidate is not None and candidate.get("lifecycle") != "PUBLISHED":
-                candidate["lifecycle"] = "FAILED"
-                candidate["failed_at"] = utc_now()
-
-    def cleanup(self, now: datetime | None = None) -> tuple[str, ...]:
-        current = now or utc_now()
-        removed: list[str] = []
-        with self._lock:
-            previous_versions = sorted(self._versions)[-2:]
-            for version, candidate in list(self._candidates.items()):
-                if candidate.get("lifecycle") != "FAILED":
-                    continue
-                failed_at = candidate.get("failed_at")
-                if failed_at and failed_at <= current - self.retention:
-                    del self._candidates[version]
-                    removed.append(version)
-            # Keep the current and at least one previous published version.
-            for version in sorted(self._versions):
-                if version in previous_versions or version == self._current_version:
-                    continue
-                del self._versions[version]
-                removed.append(version)
-        return tuple(sorted(set(removed)))
-
-    def execute_with_reconciliation(
-        self,
-        operation: Callable[[], Any],
-        *,
-        reconciliation: Any,
-        staging_name: str,
-        batch_id: str,
-        content_hash: str,
-        policy: Any,
-        sleeper: Callable[[float], None],
-    ) -> tuple[Any, int, str]:
-        """Retry only transient failures and reconcile unknown commits first."""
-        from src.shared.ingestion.retry_policy import execute_with_retry
-
-        def guarded_operation():
-            try:
-                return operation()
-            except UnknownCommitError:
-                try:
-                    decision = reconciliation.resolve(
-                        staging_name, batch_id, content_hash
-                    )
-                except TypeError:
-                    decision = reconciliation.resolve(
-                        batch_id=batch_id,
-                        content_hash=content_hash,
-                        candidate_schema=staging_name,
-                    )
-                if decision == "SKIP":
-                    return {"reconciled": True, "batch_id": batch_id}
-                if decision == "RETRY":
-                    raise TimeoutError("unknown commit reconciled as retry")
-                raise
-
-        result, attempts, status = execute_with_retry(
-            guarded_operation, policy, sleeper
-        )
-        return result, attempts, status.value
 
 
 def validate_dimension_frame(frame: pd.DataFrame, spec: GoldTableSpec) -> None:
@@ -1100,26 +716,22 @@ class SalesGoldJob:
         *,
         reader: Callable[..., pd.DataFrame],
         builders: Mapping[str, Callable[..., pd.DataFrame]],
-        validator: Callable[..., Mapping[str, Any]] | None = None,
         constraint_manager: Any,
         publisher: Any,
         audit: Any | None = None,
         snapshot_gate: SilverSnapshotGate | None = None,
         fact_batch_reader: Callable[..., Any] | None = None,
-        fact_batch_writer: Callable[..., Any] | None = None,
         checkpoint_manager: Any | None = None,
         silver_snapshot_loader: Callable[[str], Mapping[str, Any]] | None = None,
     ):
         self.settings = settings or get_settings()
         self.reader = reader
         self.builders = dict(builders)
-        self.validator = validator or GoldIntegrityValidator()
         self.constraint_manager = constraint_manager
         self.publisher = publisher
         self.audit = audit
         self.snapshot_gate = snapshot_gate or SilverSnapshotGate()
         self.fact_batch_reader = fact_batch_reader
-        self.fact_batch_writer = fact_batch_writer
         self.checkpoint_manager = checkpoint_manager
         self.silver_snapshot_loader = silver_snapshot_loader
 
@@ -1188,20 +800,7 @@ class SalesGoldJob:
         )
         table_results: dict[str, GoldTableResult] = {}
         started_at = utc_now()
-        prepared = None
-        run_started = hasattr(self.publisher, "start_run")
-        if run_started:
-            self.publisher.start_run(identity.gold_run_id)
         try:
-            streaming = all(
-                hasattr(self.publisher, name)
-                for name in (
-                    "prepare_streaming",
-                    "write_fact_batch",
-                    "validate_candidate",
-                    "finalize_streaming",
-                )
-            )
             resolved_silver = self._resolve_silver_result(
                 silver_result, source_snapshot_id
             )
@@ -1209,7 +808,6 @@ class SalesGoldJob:
                 resolved_silver, identity.source_snapshot_id or None
             )
             gated_snapshot_id: str = str(gate["source_snapshot_id"])
-            fact_rows = None
             for spec in GOLD_TABLE_SPECS:
                 emit_event(
                     logger,
@@ -1221,45 +819,34 @@ class SalesGoldJob:
                     source_table=spec.source_table,
                     target_table=spec.target_table,
                 )
-            if streaming:
-                frames = self._build_dimension_frames(gated_snapshot_id)
-                prepared = self.publisher.prepare_streaming(
-                    frames, identity, GOLD_TABLE_SPECS
-                )
-                fact_rows = self._write_fact_batches(
-                    gated_snapshot_id, identity, prepared
-                )
-                report = dict(
-                    self.publisher.validate_candidate(
-                        prepared, identity, GOLD_TABLE_SPECS
-                    )
-                )
-                report["gold_run_id"] = identity.gold_run_id
-                report["source_snapshot_id"] = identity.source_snapshot_id
-            else:
-                frames, fact_batches = self._build_frames(gated_snapshot_id, identity)
-                report = dict(self.validator(frames, GOLD_TABLE_SPECS, identity))
+            frames = self._build_dimension_frames(gated_snapshot_id)
+            prepared = self.publisher.prepare_streaming(
+                frames, identity, GOLD_TABLE_SPECS
+            )
+            fact_rows = self._write_fact_batches(gated_snapshot_id, identity, prepared)
+            report = dict(
+                self.publisher.validate_candidate(prepared, identity, GOLD_TABLE_SPECS)
+            )
+            report["gold_run_id"] = identity.gold_run_id
+            report["source_snapshot_id"] = identity.source_snapshot_id
             if not report.get("validation_passed", False):
                 message = report.get("error_message")
                 issues = report.get("issues")
                 if not message and isinstance(issues, (list, tuple)):
                     message = "; ".join(str(issue) for issue in issues)
                 raise ValueError(message or "Gold validation failed")
-            if prepared is None:
-                prepared = self.publisher.prepare(frames, identity, GOLD_TABLE_SPECS)
             constraints = self.constraint_manager.verify(prepared, GOLD_TABLE_SPECS)
             if not constraints.get("constraints_verified", False):
                 raise ValueError(
                     constraints.get("error_message", "Gold constraints failed")
                 )
-            if streaming:
-                constraints = dict(
-                    self.publisher.finalize_streaming(prepared, GOLD_TABLE_SPECS)
+            constraints = dict(
+                self.publisher.finalize_streaming(prepared, GOLD_TABLE_SPECS)
+            )
+            if not constraints.get("constraints_verified", False):
+                raise ValueError(
+                    constraints.get("error_message", "Gold constraints failed")
                 )
-                if not constraints.get("constraints_verified", False):
-                    raise ValueError(
-                        constraints.get("error_message", "Gold constraints failed")
-                    )
             if lease_guard is not None:
                 lease_guard()
             publication = self._publish_candidate(
@@ -1267,8 +854,7 @@ class SalesGoldJob:
                 identity,
                 report,
                 constraints,
-                () if streaming else fact_batches,
-                fact_rows=fact_rows,
+                fact_rows,
                 lease_guard=lease_guard,
                 lease_owner_id=lease_owner_id,
             )
@@ -1279,7 +865,7 @@ class SalesGoldJob:
                     started_at,
                     (
                         fact_rows
-                        if spec.target_table == "fact_sales" and streaming
+                        if spec.target_table == "fact_sales"
                         else len(frames[spec.target_table])
                     ),
                     status=IngestionStatus.SUCCESS,
@@ -1300,12 +886,12 @@ class SalesGoldJob:
                     status="SUCCESS",
                     rows_read=(
                         fact_rows
-                        if spec.target_table == "fact_sales" and streaming
+                        if spec.target_table == "fact_sales"
                         else len(frames[spec.target_table])
                     ),
                     rows_written=(
                         fact_rows
-                        if spec.target_table == "fact_sales" and streaming
+                        if spec.target_table == "fact_sales"
                         else len(frames[spec.target_table])
                     ),
                     source_snapshot_id=identity.source_snapshot_id,
@@ -1328,8 +914,6 @@ class SalesGoldJob:
                 current_pointer=publication.get("current_pointer"),
             )
         except Exception as exc:
-            if prepared is not None and hasattr(self.publisher, "mark_failed"):
-                self.publisher.mark_failed(prepared)
             for spec in GOLD_TABLE_SPECS:
                 emit_event(
                     logger,
@@ -1352,9 +936,6 @@ class SalesGoldJob:
                 error_type=type(exc).__name__,
                 error_message=str(exc),
             )
-        finally:
-            if run_started:
-                self.publisher.finish_run(identity.gold_run_id)
         if self.audit is not None and hasattr(self.audit, "record"):
             self.audit.record(result)
         result_dict = result.to_dict()
@@ -1439,87 +1020,19 @@ class SalesGoldJob:
             raise ValueError("fact_batch_reader returned no batches")
         return row_count
 
-    def _build_frames(
-        self,
-        source_snapshot_id: str,
-        identity: GoldExecutionIdentity,
-    ) -> tuple[dict[str, pd.DataFrame], tuple[FactBatch, ...]]:
-        frames: dict[str, pd.DataFrame] = {}
-        fact_batches: list[FactBatch] = []
-        for spec in GOLD_TABLE_SPECS:
-            if spec.target_table == "fact_sales":
-                if self.fact_batch_reader is None:
-                    raise ValueError(
-                        "fact_batch_reader is required; fact_sales cannot use a full-table read"
-                    )
-                for batch in self.fact_batch_reader(
-                    source_snapshot_id=source_snapshot_id,
-                    batch_size=getattr(self.settings, "batch_size", 10000),
-                ):
-                    if not isinstance(batch, FactBatch):
-                        raise TypeError("fact_batch_reader must yield FactBatch values")
-                    validate_fact_frame(batch.dataframe)
-                    batch_started_clock = time.perf_counter()
-                    if self.fact_batch_writer is not None:
-                        self.fact_batch_writer(batch, identity)
-                    if self.checkpoint_manager is not None:
-                        self.checkpoint_manager.mark_committed(batch.batch_id)
-                        self.checkpoint_manager.advance(
-                            batch.batch_id, batch.upper_bound
-                        )
-                    fact_batches.append(batch)
-                    emit_event(
-                        logger,
-                        logging.INFO,
-                        "batch.completed",
-                        run_id=identity.gold_run_id,
-                        load_id=identity.gold_load_id,
-                        batch_id=batch.batch_id,
-                        stage="gold",
-                        source_table="silver.sales_order_detail_clean",
-                        target_table="gold.fact_sales",
-                        status="SUCCESS",
-                        duration_ms=max(
-                            0,
-                            int((time.perf_counter() - batch_started_clock) * 1000),
-                        ),
-                        rows_read=len(batch.dataframe),
-                        rows_written=len(batch.dataframe),
-                        source_snapshot_id=identity.source_snapshot_id,
-                        gold_run_id=identity.gold_run_id,
-                    )
-                if not fact_batches:
-                    raise ValueError("fact_batch_reader returned no batches")
-                frames[spec.target_table] = pd.concat(
-                    [batch.dataframe for batch in fact_batches], ignore_index=True
-                )
-                continue
-            frame = self.reader(
-                spec.source_table, source_snapshot_id=source_snapshot_id
-            )
-            built = self.builders[spec.target_table](frame)
-            validate_dimension_frame(built, spec)
-            frames[spec.target_table] = built
-        return frames, tuple(fact_batches)
-
     def _publish_candidate(
         self,
         prepared,
         identity,
         report,
         constraints,
-        fact_batches,
+        fact_rows,
         *,
-        fact_rows=None,
         lease_guard=None,
         lease_owner_id=None,
     ):
         counts = {
-            "fact_rows": (
-                fact_rows
-                if fact_rows is not None
-                else sum(len(batch.dataframe) for batch in fact_batches)
-            ),
+            "fact_rows": fact_rows,
             "dimension_rows": sum(
                 len(frame)
                 for name, frame in prepared.get("frames", {}).items()
@@ -1548,13 +1061,11 @@ class SalesGoldJob:
         except TypeError as exc:
             if "unexpected keyword" not in str(exc):
                 raise
-            if lease_owner_id is not None:
-                # Fail closed: never republish without the fencing token.
-                raise GoldPublicationError(
-                    "Gold publisher does not accept the writer-lease fencing "
-                    f"token (lease_owner_id); refusing to publish: {exc}"
-                ) from exc
-            return self.publisher.publish(prepared, identity)
+            # Fail closed: never republish without the fencing token.
+            raise GoldPublicationError(
+                "Gold publisher does not accept the writer-lease fencing "
+                f"token (lease_owner_id); refusing to publish: {exc}"
+            ) from exc
 
     @staticmethod
     def _table_result(

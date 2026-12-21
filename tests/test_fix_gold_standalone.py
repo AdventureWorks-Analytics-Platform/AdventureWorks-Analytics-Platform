@@ -65,11 +65,21 @@ class _Publisher:
     def __init__(self):
         self.publish_calls = []
 
-    def prepare(self, frames, identity, specs):
+    def prepare_streaming(self, frames, identity, specs):
+        assert "fact_sales" not in frames
         return {
             "candidate_schema": "gold_v001",
             "source_snapshot_id": identity.source_snapshot_id,
         }
+
+    def write_fact_batch(self, candidate, batch, identity):
+        return None
+
+    def validate_candidate(self, candidate, identity, specs):
+        return {"validation_passed": True}
+
+    def finalize_streaming(self, candidate, specs):
+        return {"constraints_verified": True}
 
     def publish(self, candidate, **kwargs):
         self.publish_calls.append(kwargs)
@@ -162,7 +172,6 @@ def _gold_job(loader=None, audit=None, publisher=None):
             spec.target_table: builder_for(spec.target_table)
             for spec in GOLD_TABLE_SPECS
         },
-        validator=lambda frames, specs, identity: {"validation_passed": True},
         constraint_manager=_Constraints(),
         publisher=publisher or _Publisher(),
         audit=audit,

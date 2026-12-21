@@ -108,9 +108,7 @@ def test_silver_job_reuses_bronze_hash_and_fills_missing_ones():
     frame = pd.DataFrame({"ProductID": [1, 2], "_record_hash": ["a", "b"]})
 
     reused = job._with_batch_lineage(frame, "product")
-    filled = job._with_batch_lineage(
-        frame.assign(_record_hash=["a", None]), "product"
-    )
+    filled = job._with_batch_lineage(frame.assign(_record_hash=["a", None]), "product")
 
     assert reused["_record_hash"].tolist() == ["a", "b"]
     assert filled["_record_hash"].map(len).eq(64).all()
