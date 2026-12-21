@@ -587,10 +587,9 @@ class PipelineRunner:
             "stages": self._stage_results(
                 settings, health, bootstrap, pipeline, gold, failed_stage
             ),
-            "counts": self._aggregate_counts(pipeline, gold),
+            "counts": self._layer_counts(pipeline, gold),
             "report_paths": [],
         }
-        result.update(result["counts"])
         if self.reporter is not None and hasattr(self.reporter, "attach"):
             self.reporter.attach(result)
         logger = logging.getLogger(__name__)
@@ -600,6 +599,7 @@ class PipelineRunner:
                 continue
             succeeded = stage_status in self.success_statuses
             stage_detail = stage_result["result"]
+            stage_counts = result["counts"].get(stage_result["stage"], {})
             emit_event(
                 logger,
                 logging.INFO if succeeded else logging.ERROR,
@@ -613,24 +613,9 @@ class PipelineRunner:
                     and isinstance(stage_detail.get("duration_ms"), int)
                     else None
                 ),
-                rows_read=(
-                    stage_detail.get("rows_read")
-                    if isinstance(stage_detail, dict)
-                    and isinstance(stage_detail.get("rows_read"), int)
-                    else None
-                ),
-                rows_written=(
-                    stage_detail.get("rows_written")
-                    if isinstance(stage_detail, dict)
-                    and isinstance(stage_detail.get("rows_written"), int)
-                    else None
-                ),
-                rows_rejected=(
-                    stage_detail.get("rows_rejected")
-                    if isinstance(stage_detail, dict)
-                    and isinstance(stage_detail.get("rows_rejected"), int)
-                    else None
-                ),
+                rows_read=stage_counts.get("rows_read"),
+                rows_written=stage_counts.get("rows_written"),
+                rows_rejected=stage_counts.get("rows_rejected"),
                 error_type=(
                     self._error_type(error, failed_stage)
                     if stage_result["failed"]
@@ -653,9 +638,6 @@ class PipelineRunner:
             failed_stage=failed_stage,
             error_type=self._error_type(error, failed_stage),
             duration_ms=result["duration_ms"],
-            rows_read=result["rows_read"],
-            rows_written=result["rows_written"],
-            rows_rejected=result["rows_rejected"],
         )
         return result
 
@@ -734,11 +716,19 @@ class PipelineRunner:
         return "SUCCESS"
 
     @classmethod
-    def _aggregate_counts(cls, pipeline, gold):
-        counts = {"rows_read": 0, "rows_written": 0, "rows_rejected": 0}
-        for result in (pipeline, gold):
-            cls._sum_counts(result, counts)
-        return counts
+    def _layer_counts(cls, pipeline, gold):
+        """Row counts per layer; a total would count each source row per layer."""
+        layers = {}
+        for layer, value in (
+            ("bronze", pipeline.get("bronze")),
+            ("silver", pipeline.get("silver")),
+            ("gold", gold),
+        ):
+            if value:
+                counts = {"rows_read": 0, "rows_written": 0, "rows_rejected": 0}
+                cls._sum_counts(value, counts)
+                layers[layer] = counts
+        return layers
 
     @classmethod
     def _sum_counts(cls, value, counts):

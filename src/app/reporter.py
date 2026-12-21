@@ -49,9 +49,13 @@ class PipelineReporter:
             [
                 "## Counts",
                 "",
-                f"- Rows read: `{counts.get('rows_read', 0)}`",
-                f"- Rows written: `{counts.get('rows_written', 0)}`",
-                f"- Rows rejected: `{counts.get('rows_rejected', 0)}`",
+                "| Layer | Rows read | Rows written | Rows rejected |",
+                "|---|---:|---:|---:|",
+                *(
+                    f"| {layer} | {item['rows_read']} | {item['rows_written']} "
+                    f"| {item['rows_rejected']} |"
+                    for layer, item in counts.items()
+                ),
                 "",
             ]
         )

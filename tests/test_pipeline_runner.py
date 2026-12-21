@@ -348,8 +348,9 @@ def test_runner_full_stage_order_and_structured_stage_results():
         "silver",
         "gold",
     ]
-    assert result["counts"]["rows_written"] == 9
-    assert result["rows_written"] == 9
+    assert {
+        layer: counts["rows_written"] for layer, counts in result["counts"].items()
+    } == {"bronze": 3, "silver": 2, "gold": 4}
     assert result["gold"]["current_pointer"]["gold_version"] == "v001"
     assert result["gold"]["pipeline_snapshot_id"] == result["run_id"]
     assert PipelineRunner.stage_order == (

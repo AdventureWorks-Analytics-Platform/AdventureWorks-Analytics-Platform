@@ -75,7 +75,9 @@ def test_cli_writes_markdown_from_structured_result(tmp_path):
                 "requested_stages": ["bronze", "silver"],
                 "failed_stage": None,
                 "duration_ms": 4,
-                "counts": {"rows_read": 10, "rows_written": 9, "rows_rejected": 1},
+                "counts": {
+                    "bronze": {"rows_read": 10, "rows_written": 9, "rows_rejected": 1}
+                },
                 "gold": {"status": "NOT_REQUESTED"},
             }
 
@@ -91,7 +93,7 @@ def test_cli_writes_markdown_from_structured_result(tmp_path):
     )
     content = report.read_text(encoding="utf-8")
     assert "SUCCESS_WITH_REJECTIONS" in content
-    assert "Rows rejected: `1`" in content
+    assert "| bronze | 10 | 9 | 1 |" in content
 
 
 def test_report_delivery_failure_is_non_success(tmp_path):
@@ -137,7 +139,7 @@ def test_reporter_json_and_markdown_share_the_same_result():
         "status": "FAILED",
         "failed_stage": "silver",
         "requested_stages": ["bronze", "silver"],
-        "counts": {"rows_read": 2, "rows_written": 1, "rows_rejected": 1},
+        "counts": {"silver": {"rows_read": 2, "rows_written": 1, "rows_rejected": 1}},
         "gold": {"status": "NOT_REQUESTED"},
     }
 
