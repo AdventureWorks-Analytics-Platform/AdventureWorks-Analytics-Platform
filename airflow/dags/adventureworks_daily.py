@@ -25,7 +25,7 @@ with DAG(
         task_id="run_pipeline",
         cwd=PROJECT,
         # Bronze -> Silver -> Gold; a non-zero exit fails the task.
-        bash_command=f"{PYTHON} main.py --report logs/airflow/run_{{{{ ts_nodash }}}}.json",
+        bash_command=f"{PYTHON} main.py --report logs/airflow/run_$(date +%Y%m%dT%H%M%S).json",
     )
     validate_silver = BashOperator(
         task_id="validate_silver",
