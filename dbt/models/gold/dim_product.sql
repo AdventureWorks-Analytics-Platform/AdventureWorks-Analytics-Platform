@@ -8,6 +8,8 @@ select
     style as product_style,
     list_price::numeric(19, 4) as list_price,
     standard_cost::numeric(19, 4) as standard_cost,
+    safety_stock_level,
+    reorder_point,
     is_discontinued,
     now() as created_at,
     '{{ var("gold_version", "v000") }}' as gold_version,

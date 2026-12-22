@@ -8,6 +8,8 @@ select distinct on ("ProductID")
     "Style" as style,
     "ListPrice"::numeric as list_price,
     "StandardCost"::numeric as standard_cost,
+    "SafetyStockLevel"::integer as safety_stock_level,
+    "ReorderPoint"::integer as reorder_point,
     "DiscontinuedDate" is not null as is_discontinued,
     _source_system,
     _load_date,

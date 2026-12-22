@@ -11,3 +11,7 @@ sources:
       - name: sales_person
       - name: product
       - name: person
+      - name: location
+      - name: product_inventory
+      - name: work_order
+      - name: scrap_reason

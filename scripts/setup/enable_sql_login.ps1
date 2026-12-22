@@ -14,14 +14,19 @@ $envFile = Join-Path $PSScriptRoot "..\..\.env"
 
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
     [Security.Principal.WindowsBuiltInRole]::Administrator)
-if (-not $isAdmin) {
+$listening = [bool](Get-NetTCPConnection -LocalPort 1433 -State Listen -ErrorAction SilentlyContinue)
+# Admin is only needed to restart SQL Server.
+if (-not $listening -and -not $isAdmin) {
     Start-Process powershell -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -NoExit -File `"$PSCommandPath`""
     exit
 }
 
-Write-Host "Restarting SQL Server ($ServiceName)..."
-Restart-Service -Name $ServiceName -Force
-Start-Sleep -Seconds 5
+# Already restarted with the fixed port? Then skip the restart.
+if (-not $listening) {
+    Write-Host "Restarting SQL Server ($ServiceName)..."
+    Restart-Service -Name $ServiceName -Force
+    Start-Sleep -Seconds 5
+}
 
 do {
     $first = Read-Host "Choose a password for SQL login '$Login'" -AsSecureString
@@ -34,14 +39,16 @@ do {
 } until ($ok)
 
 $sql = @"
-DECLARE @quoted nvarchar(300) = QUOTENAME(@pw, '''');
+DECLARE @quoted nvarchar(300) = QUOTENAME(@pw, ''''), @name sysname = QUOTENAME(@login), @s nvarchar(max);
 IF SUSER_ID(@login) IS NULL
-    EXEC (N'CREATE LOGIN ' + QUOTENAME(@login) + N' WITH PASSWORD = ' + @quoted + N', DEFAULT_DATABASE = ' + QUOTENAME(@db) + N', CHECK_POLICY = ON');
+    SET @s = N'CREATE LOGIN ' + @name + N' WITH PASSWORD = ' + @quoted + N', DEFAULT_DATABASE = ' + QUOTENAME(@db) + N', CHECK_POLICY = ON';
 ELSE
-    EXEC (N'ALTER LOGIN ' + QUOTENAME(@login) + N' WITH PASSWORD = ' + @quoted + N'; ALTER LOGIN ' + QUOTENAME(@login) + N' ENABLE');
-EXEC (N'USE ' + QUOTENAME(@db) + N';
-    IF USER_ID(N''' + @login + N''') IS NULL CREATE USER ' + QUOTENAME(@login) + N' FOR LOGIN ' + QUOTENAME(@login) + N';
-    ALTER ROLE db_datareader ADD MEMBER ' + QUOTENAME(@login) + N';');
+    SET @s = N'ALTER LOGIN ' + @name + N' WITH PASSWORD = ' + @quoted + N'; ALTER LOGIN ' + @name + N' ENABLE;';
+EXEC (@s);
+SET @s = N'USE ' + QUOTENAME(@db) + N';
+    IF USER_ID(' + QUOTENAME(@login, '''') + N') IS NULL CREATE USER ' + @name + N' FOR LOGIN ' + @name + N';
+    ALTER ROLE db_datareader ADD MEMBER ' + @name + N';';
+EXEC (@s);
 "@
 $conn = [Data.SqlClient.SqlConnection]::new("Server=$Instance;Database=master;Integrated Security=true")
 $conn.Open()

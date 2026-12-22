@@ -10,6 +10,7 @@ from uuid import uuid4
 import pandas as pd
 import psycopg2
 import pytest
+from decimal import Decimal
 
 from scripts.transformation.silver import validate_silver
 from scripts.warehouse.postgres.gold import validate_sales_kpis
@@ -66,8 +67,41 @@ ROWS = {
             "Style": "U ",
             "ListPrice": 10.0,
             "StandardCost": 5.0,
+            "SafetyStockLevel": 2,
+            "ReorderPoint": 3,
             "DiscontinuedDate": None,
         }
+    ],
+    "Location": [
+        {"LocationID": i, "Name": f"Shelf {i}", "CostRate": 1.0, "Availability": 8.0}
+        for i in (1, 2)
+    ],
+    # Bike: 4 + 3 = 7 units, above 3 x safety stock (6): overstock.
+    "ProductInventory": [
+        {
+            "ProductID": 1,
+            "LocationID": i,
+            "Shelf": "A",
+            "Bin": 1,
+            "Quantity": 5 - i,
+            "rowguid": f"00000000-0000-0000-0000-00000000000{i}",
+        }
+        for i in (1, 2)
+    ],
+    "ScrapReason": [{"ScrapReasonID": 1, "Name": "Paint"}],
+    "WorkOrder": [
+        {
+            "WorkOrderID": i,
+            "ProductID": 1,
+            "OrderQty": 10,
+            "StockedQty": 10 - i,
+            "ScrappedQty": i,
+            "StartDate": datetime(2012, 1, 1),
+            "EndDate": datetime(2012, 1, 1) + timedelta(days=3 * i),
+            "DueDate": datetime(2012, 1, 5),
+            "ScrapReasonID": 1 if i else None,
+        }
+        for i in (0, 1, 2)
     ],
     "SalesOrderHeader": [
         {
@@ -185,12 +219,16 @@ def test_dbt_history_stores_only_real_changes(settings, monkeypatch):
     unchanged = _history(settings)
     assert unchanged == {
         "customer": (8, 0),
+        "location": (2, 0),
         "person": (5, 0),
         "product": (1, 0),
+        "product_inventory": (2, 0),
         "sales_order_detail": (8, 0),
         "sales_order_header": (8, 0),
         "sales_person": (1, 0),
         "sales_territory": (1, 0),
+        "scrap_reason": (1, 0),
+        "work_order": (3, 0),
     }
 
     # Deleting customer 1 moves every other customer to another position in its
@@ -322,6 +360,22 @@ def test_dbt_pipeline_keeps_a_fixed_number_of_tables(settings, monkeypatch):
         assert gold_in_use(pg) == [("v002",)]
         assert validate_silver.validate(pg)["passed"] is True
         assert validate_sales_kpis.validate(pg)["passed"] is True
+        assert pg.fetch_results(
+            "SELECT DISTINCT product_quantity, is_stockout, is_below_reorder, "
+            "is_overstock, sum(inventory_value) OVER () FROM gold.fact_inventory"
+        ) == [(7, False, False, True, Decimal("35.0000"))]
+        assert pg.fetch_results(
+            "SELECT work_order_id, scrap_rate, scrap_reason, production_days, is_late "
+            "FROM gold.fact_production ORDER BY 1"
+        ) == [
+            (0, Decimal("0.0000"), None, 0, False),
+            (1, Decimal("0.1000"), "Paint", 3, False),
+            (2, Decimal("0.2000"), "Paint", 6, True),
+        ]
+        segments = pg.fetch_results(
+            "SELECT count(*), sum(monetary) FROM gold.customer_rfm"
+        )
+        assert segments == [(4, Decimal("160.0000"))]
         for days in (100, 10):
             pg.execute_query(
                 "INSERT INTO history.customer SELECT * FROM history.customer "

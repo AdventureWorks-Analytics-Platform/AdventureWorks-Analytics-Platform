@@ -11,6 +11,10 @@ REQUIRED_BRONZE_TARGETS = (
     "bronze.sales_person",
     "bronze.product",
     "bronze.person",
+    "bronze.location",
+    "bronze.product_inventory",
+    "bronze.work_order",
+    "bronze.scrap_reason",
 )
 
 

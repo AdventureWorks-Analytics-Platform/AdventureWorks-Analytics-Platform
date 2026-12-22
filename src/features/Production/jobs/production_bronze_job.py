@@ -25,6 +25,44 @@ PRODUCTION_TABLE_SPECS = (
         ("ProductID",),
         "ProductID",
     ),
+    TableSpec(
+        "Production",
+        "Location",
+        "bronze",
+        "location",
+        "LocationID",
+        ("LocationID",),
+        "LocationID",
+    ),
+    # The key is (ProductID, LocationID); rowguid is the one unique column
+    # for the single-column primary key and batch ordering.
+    TableSpec(
+        "Production",
+        "ProductInventory",
+        "bronze",
+        "product_inventory",
+        "rowguid",
+        ("rowguid",),
+        "rowguid",
+    ),
+    TableSpec(
+        "Production",
+        "WorkOrder",
+        "bronze",
+        "work_order",
+        "WorkOrderID",
+        ("WorkOrderID",),
+        "WorkOrderID",
+    ),
+    TableSpec(
+        "Production",
+        "ScrapReason",
+        "bronze",
+        "scrap_reason",
+        "ScrapReasonID",
+        ("ScrapReasonID",),
+        "ScrapReasonID",
+    ),
 )
 
 

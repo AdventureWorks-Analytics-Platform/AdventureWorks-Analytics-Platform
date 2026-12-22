@@ -27,7 +27,12 @@ class DbtBuildError(RuntimeError):
 
 
 def dbt_executable() -> Path | None:
-    """Return dbt from its own environment (see README), or None."""
+    """Return dbt from its own environment (see README), or None.
+
+    DBT_EXECUTABLE overrides it, e.g. in the Airflow container."""
+    configured = os.environ.get("DBT_EXECUTABLE")
+    if configured:
+        return Path(configured)
     return next(REPO.glob(".venv-dbt/*/dbt*"), None)
 
 

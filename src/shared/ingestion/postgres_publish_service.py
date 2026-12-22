@@ -125,6 +125,10 @@ class PostgresSilverPublishService(PostgresPublishService):
             "sales_territory_clean",
             "product_clean",
             "sales_person_clean",
+            "location_clean",
+            "product_inventory_clean",
+            "work_order_clean",
+            "scrap_reason_clean",
         }
     )
 

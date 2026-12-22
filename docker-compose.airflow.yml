@@ -1,0 +1,61 @@
+# Airflow for the daily AdventureWorks run.
+#   docker compose -f docker-compose.airflow.yml up -d --build
+#   UI: http://localhost:8080 (local only, no login)
+# Needs the warehouse container running (docker-compose.yml) and a SQL login
+# in .env (scripts/setup/enable_sql_login.ps1).
+services:
+  airflow-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_DB: airflow
+      # Reachable only from the airflow network below; no published port.
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - airflow_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U airflow"]
+      interval: 5s
+      retries: 12
+    networks: [airflow]
+
+  airflow:
+    build:
+      context: .
+      dockerfile: airflow/Dockerfile
+    command: standalone
+    depends_on:
+      airflow-db:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow@airflow-db/airflow
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/aw/airflow/dags
+      AIRFLOW__CORE__DEFAULT_TIMEZONE: Asia/Ho_Chi_Minh
+      # Local, single-user setup: everyone who can reach 127.0.0.1:8080 is admin.
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"
+      # The pipeline's own settings, pointed at the services from inside Docker.
+      SQL_SERVER_HOST: host.docker.internal
+      SQL_SERVER_PORT: "1433"
+      SQL_SERVER_DRIVER: FreeTDS
+      POSTGRES_HOST: adventureworks-warehouse
+      POSTGRES_PORT: "5432"
+      DBT_EXECUTABLE: /opt/airflow/dbt-venv/bin/dbt
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - .:/opt/aw
+    ports:
+      - "127.0.0.1:8080:8080"
+    networks: [airflow, warehouse]
+
+volumes:
+  airflow_db:
+
+networks:
+  airflow:
+  warehouse:
+    name: adventureworksanalyticsplatform_adventureworks
+    external: true

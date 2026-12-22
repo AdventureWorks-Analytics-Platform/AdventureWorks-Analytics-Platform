@@ -59,7 +59,13 @@ def test_each_domain_owns_only_its_tables():
         "SalesTerritory",
         "SalesPerson",
     ]
-    assert [spec.source_table for spec in PRODUCTION_TABLE_SPECS] == ["Product"]
+    assert [spec.source_table for spec in PRODUCTION_TABLE_SPECS] == [
+        "Product",
+        "Location",
+        "ProductInventory",
+        "WorkOrder",
+        "ScrapReason",
+    ]
     assert [spec.source_table for spec in PERSON_TABLE_SPECS] == ["Person"]
 
     assert isinstance(SalesBronzeJob(), SalesBronzeJob)

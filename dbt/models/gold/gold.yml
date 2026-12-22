@@ -30,3 +30,15 @@ models:
                 values: [Champions, Loyal, New, At risk, Lost, Need attention]
       - name: monetary
         data_tests: [not_null]
+
+  - name: fact_inventory
+    description: Stock per product and location as of the run, with value and stock-out / reorder / overstock flags.
+    columns:
+      - name: inventory_value
+        data_tests: [not_null]
+
+  - name: fact_production
+    description: One row per work order, with scrap rate, production days and whether it finished late.
+    columns:
+      - name: start_date
+        data_tests: [not_null]

@@ -31,3 +31,19 @@ snapshots:
     relation: source("bronze", "person")
     config:
       unique_key: '"BusinessEntityID"'
+  - name: location
+    relation: source("bronze", "location")
+    config:
+      unique_key: '"LocationID"'
+  - name: product_inventory
+    relation: source("bronze", "product_inventory")
+    config:
+      unique_key: '"rowguid"'
+  - name: work_order
+    relation: source("bronze", "work_order")
+    config:
+      unique_key: '"WorkOrderID"'
+  - name: scrap_reason
+    relation: source("bronze", "scrap_reason")
+    config:
+      unique_key: '"ScrapReasonID"'

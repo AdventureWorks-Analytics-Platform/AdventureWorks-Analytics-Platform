@@ -96,3 +96,42 @@ models:
       - name: list_price
         data_tests:
           - not_null
+  - name: location_clean
+    columns:
+      - name: location_id
+        data_tests: [unique, not_null]
+      - name: location_name
+        data_tests: [not_blank]
+  - name: scrap_reason_clean
+    columns:
+      - name: scrap_reason_id
+        data_tests: [unique, not_null]
+  - name: product_inventory_clean
+    columns:
+      - name: product_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('product_clean'), field: product_id}
+      - name: location_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('location_clean'), field: location_id}
+      - name: quantity
+        data_tests: [not_null]
+  - name: work_order_clean
+    columns:
+      - name: work_order_id
+        data_tests: [unique, not_null]
+      - name: product_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('product_clean'), field: product_id}
+      - name: scrap_reason_id
+        data_tests:
+          - relationships:
+              arguments: {to: ref('scrap_reason_clean'), field: scrap_reason_id}
+      - name: order_qty
+        data_tests: [not_null]

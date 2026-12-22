@@ -349,7 +349,7 @@ def test_sales_and_person_bronze_complete_before_silver():
 
 def test_full_bronze_to_silver_uses_one_snapshot_across_all_domains():
     sales_targets = REQUIRED_BRONZE_TARGETS[:5]
-    production_targets = ("bronze.product",)
+    production_targets = ("bronze.product",) + REQUIRED_BRONZE_TARGETS[7:]
     person_targets = ("bronze.person",)
     sales = _FakeBronze(_bronze_result(sales_targets), "sales")
     production = _FakeBronze(_bronze_result(production_targets), "production")

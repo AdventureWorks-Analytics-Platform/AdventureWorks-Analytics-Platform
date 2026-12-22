@@ -129,7 +129,7 @@ When a test fails the run stops before Gold. Silver is replaced in place, so it 
 
 ### Phase 4D — Gold: Safe Analytical Layer (Star Schema)
 
-Gold builds a star schema with 5 dimensions and 1 fact table, plus a customer mart:
+Gold builds a star schema for sales, inventory and production, plus a customer mart:
 
 ```text
 gold.dim_date
@@ -139,6 +139,9 @@ gold.dim_territory
 gold.dim_salesperson
 gold.fact_sales          (grain: sales_order_detail_id)
 gold.customer_rfm        (grain: customer; RFM scores 1-5, segment, historical CLV)
+gold.dim_location
+gold.fact_inventory      (grain: product + location, as of the run; stock-out / reorder / overstock flags)
+gold.fact_production     (grain: work order; scrap rate, production days, late)
 ```
 
 Gold is built by dbt (`dbt/models/gold`) and tested before anyone sees it: primary and foreign keys, not-null and unique columns, and a test that revenue, quantity and order counts match Silver exactly.
@@ -404,3 +407,16 @@ Tests marked `@pytest.mark.integration` connect to the databases, read and write
 The dashboard is the final data consumption layer. It presents Sales Performance metrics to business users based on analytical tables validated in Silver/Gold.
 
 ![Sales Performance Dashboard](Dashboard/SalesPerformanceDashboard.png)
+
+## Scheduling with Airflow
+
+`docker-compose.airflow.yml` runs Airflow 3 (standalone, LocalExecutor) next to the warehouse container:
+
+```bash
+docker compose -f docker-compose.airflow.yml up -d --build   # UI: http://localhost:8080
+```
+
+- DAG `adventureworks_daily` (`airflow/dags/`) runs at 09:00 Asia/Ho_Chi_Minh: `run_pipeline` (`main.py`), then `validate_silver` and `validate_sales_kpis`. It starts paused.
+- The pipeline keeps its own writer lease, audit tables and safe Gold swap; Airflow only schedules it and keeps run history and logs.
+- From the container, SQL Server is reached at `host.docker.internal:1433` with a read-only SQL login (FreeTDS driver) and the warehouse at `adventureworks-warehouse:5432`. Create the login once with `scripts/setup/enable_sql_login.ps1`, which writes it to `.env`.
+

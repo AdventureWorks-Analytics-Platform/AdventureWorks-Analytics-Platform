@@ -112,4 +112,4 @@ def main() -> dict[str, Any]:
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(0 if main()["passed"] else 1)
