@@ -21,7 +21,8 @@ In addition to the Bronze, Silver, and Gold layers, the system includes a **shar
 | Testing | pytest, pytest-cov |
 | Code quality | Black, Flake8, MyPy, pylint, isort |
 | SQL transformations | dbt Core 1.11.17, dbt-postgres 1.11.0 |
-| Infrastructure | Docker Compose (PostgreSQL) |
+| Orchestration | Apache Airflow 3 (Docker, daily DAG) |
+| Infrastructure | Docker Compose (PostgreSQL, Airflow) |
 | Reporting | Power BI |
 
 ---
@@ -47,6 +48,87 @@ Set the `POSTGRES_*` environment variables for the PowerShell session before run
 
 ---
 
+## How dbt and Airflow fit in (a short guide for learners)
+
+The work is split in three: **Python** moves data in, **dbt** turns it into Silver and Gold, and **Airflow** decides when it all runs.
+
+```text
+Airflow (09:00 daily)
+  └─ run_pipeline: python main.py
+       ├─ Python: SQL Server -> Bronze (staging, quarantine, checkpoints, audit)
+       ├─ dbt build --selector silver   (history snapshots + Silver models + tests)
+       └─ dbt build --selector gold     (Gold into the spare schema + tests, then swap)
+  └─ validate_silver, validate_sales_kpis  (independent Python checks)
+```
+
+### dbt in this project
+
+dbt runs SQL `select` statements and saves each result as a table. It also runs tests and knows the order to build things in, because each model says which other models it reads with `ref()` or `source()`.
+
+| Piece | Where | What it does here |
+|---|---|---|
+| Sources | `dbt/models/sources.yml` | Declares the Bronze tables that Python loaded. dbt only reads them. |
+| Snapshots | `dbt/snapshots/bronze_history.yml` | Keeps a history of every Bronze row, in the `history` schema (slowly changing dimension type 2: old versions are closed, not deleted). The pipeline deletes history rows that have been invalid for over 90 days. |
+| Silver models | `dbt/models/silver/*.sql` | Clean, type and rename columns. One file = one table in `silver`. |
+| Gold models | `dbt/models/gold/*.sql` | Dimensions, facts and the customer mart. One file = one table. |
+| Tests | `*.yml` (`unique`, `not_null`, `relationships`, `accepted_values`) and `dbt/tests/*.sql` | A `.sql` test is a query that must return no rows, for example "Gold revenue equals Silver revenue". |
+| Selectors | `dbt/selectors.yml` | `silver` and `gold` pick which part of the project one `dbt build` runs. |
+| Macros | `dbt/macros/` | `generate_schema_name` writes to `silver`, `gold_a` or `gold_b` exactly; `refuse_current_gold` stops a build from overwriting the Gold that Power BI is reading. |
+
+**`dbt build`** runs models, snapshots and tests together in dependency order, and stops what depends on a failed test. The Python job (`src/shared/ingestion/dbt_jobs.py`) calls it with `--vars` such as `source_snapshot_id` and `gold_schema`, then reads `target/run_results.json` and records the results in the warehouse.
+
+**Safe Gold swap (blue/green).** Gold is built in whichever of `gold_a` / `gold_b` is not in use. Only after all tests pass does the pipeline repoint the views in the `gold` schema (what Power BI reads) to the new one. A failed build leaves the old Gold untouched, and the previous version is kept for rollback.
+
+Try it by hand (after the "Local dbt setup" above):
+
+```powershell
+.\.venv-dbt\Scripts\dbt.exe ls --project-dir .\dbt --selector gold     # what would build
+.\.venv-dbt\Scripts\dbt.exe compile --project-dir .\dbt -s customer_rfm  # see the final SQL in dbt\target
+```
+
+Do not run `dbt build --selector gold` by hand against the real warehouse: the pipeline chooses the spare schema and does the swap.
+
+### Airflow in this project
+
+Airflow runs tasks on a schedule, in order, and keeps a history of every run with its logs.
+
+| Concept | Here |
+|---|---|
+| DAG (a workflow) | `adventureworks_daily` in `airflow/dags/adventureworks_daily.py` |
+| Schedule | `0 9 * * *` in `Asia/Ho_Chi_Minh`, `catchup=False` (missed days are not run afterwards) |
+| Tasks | 3 `BashOperator`s: `run_pipeline`, then `validate_silver` and `validate_sales_kpis` in parallel |
+| Retries, time limits | 1 retry after 20 minutes; 2 h limit on the pipeline, 15 min on each check |
+| One run at a time | `max_active_runs=1`, and the pipeline also holds a writer lease in the warehouse |
+| Where it runs | Docker: `docker-compose.airflow.yml` (Airflow + its own Postgres for run history) |
+
+Airflow only *starts* the pipeline. Everything that keeps data safe (checkpoints, quarantine, audit, the Gold swap) lives in the pipeline itself, so `python main.py` works the same with or without Airflow.
+
+Common actions:
+
+- Open the UI at http://localhost:8080 to see runs, task logs, and to pause or trigger the DAG.
+- Run it now from the command line: `docker compose -f docker-compose.airflow.yml exec airflow airflow dags trigger adventureworks_daily`.
+- After editing the DAG file, Airflow picks it up by itself (the project folder is mounted into the container).
+
+### Things that differ in bigger companies
+
+- **Executors and scale.** Here one container runs everything (LocalExecutor). Larger teams use CeleryExecutor or KubernetesExecutor so tasks run on separate workers.
+- **One task per step.** Here one task runs the whole pipeline. Big DAGs often split extract, each dbt layer, and checks into separate tasks (or use a tool such as Cosmos to turn each dbt model into a task), so one failure can be retried alone.
+- **dbt in CI and environments.** Teams keep `dev`, `staging` and `prod` targets, build only changed models in pull requests (`state:modified+` with `--defer`), and use `dbt source freshness` to catch late data.
+- **Incremental models.** Here every model is rebuilt in full, which is fine for this data size. Large fact tables use `materialized='incremental'` to add only new rows.
+- **Alerts and on-call.** Here failures show only in the UI. Companies add `on_failure_callback` to Slack, email or PagerDuty, and SLAs for late runs.
+- **Secrets.** Here they live in `.env`. Companies use Airflow connections backed by a secrets manager (Vault, AWS Secrets Manager).
+
+### Problems teams often run into
+
+- **Backfills and `catchup`.** Turning on a DAG with an old `start_date` and `catchup=True` starts one run per missed day. This DAG uses `catchup=False`.
+- **Templates that need a logical date.** In Airflow 3 a manual run has no logical date, so templates like `{{ ts_nodash }}` fail. This DAG names its report with the clock time instead (see the test).
+- **Retries that are not safe.** A retry must not double-load data. Here it is safe because the pipeline resumes from checkpoints and swaps Gold atomically; the retry waits until a killed run's 15-minute writer lease has expired.
+- **Heavy code at DAG parse time.** Airflow re-reads DAG files often, so DAG files should only define tasks, not query databases at import.
+- **Two runs writing at once.** Prevented here by `max_active_runs=1` and the writer lease.
+- **dbt and Airflow dependency clashes.** They are installed in separate virtualenvs inside the image (`/opt/airflow/aw-venv`, `/opt/airflow/dbt-venv`).
+
+---
+
 ## Medallion Architecture
 
 ```text
@@ -54,9 +136,9 @@ Source (SQL Server — AdventureWorks2012)
     ↓  Extract
 Bronze Layer   — raw data + audit / lineage / staging / quarantine
     ↓  dbt: record history, clean, test
-Silver Layer   — 6 standardized tables with snapshot identity
+Silver Layer   — 10 standardized tables with snapshot identity
     ↓  dbt: model, test, swap
-Gold Layer     — star schema: 5 dimensions + fact_sales
+Gold Layer     — star schemas for sales, inventory and production + customer RFM mart
     ↓
 Dashboard      — Sales Performance reporting (Power BI)
 ```
@@ -64,8 +146,8 @@ Dashboard      — Sales Performance reporting (Power BI)
 | Layer | Role | Outcome |
 |---|---|---|
 | Bronze | Raw landing with audit and lineage | Source data, per-run staging, rejected records, retry-safe publication |
-| Silver | Cleaning and standardization (dbt) | 6 clean analytical tables, Bronze row history in `history` |
-| Gold | Analytical model (dbt) | 5 dimensions, `fact_sales`, tested, current + 1 previous version |
+| Silver | Cleaning and standardization (dbt) | 10 clean analytical tables, Bronze row history in `history` |
+| Gold | Analytical model (dbt) | 6 dimensions, 3 facts, `customer_rfm`, tested, current + 1 previous version |
 | Dashboard | Consumption / reporting | Sales Performance reporting from analytical output |
 
 ---
@@ -398,7 +480,7 @@ Tests marked `@pytest.mark.integration` connect to the databases, read and write
 | Phase 4D | Gold with dbt: build aside in gold_a/gold_b, tests, atomic view swap | ✅ Done |
 | Phase 4E | CLI + focused delivery tests | ✅ Done |
 
-**Latest test results:** 179 unit tests and 43 PostgreSQL integration tests passed
+**Latest test results (2026-12-22):** 182 offline tests, the PostgreSQL integration suite and 3 Airflow DAG tests passed
 
 ---
 
