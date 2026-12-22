@@ -1,0 +1,32 @@
+---
+title: "AdventureWorks | Python dependency graph theo package"
+---
+%% Huong mui ten A -> B: cac tep trong A import cac tep trong B. So tren canh = so cap tep co import.
+flowchart LR
+  entry["main.py<br/>Diem vao"]
+  app["Ung dung<br/>src.app + src.jobs"]
+  core["Cau hinh / tuong thich<br/>src.core<br/>4 package phu thuoc"]
+  business["Nghiep vu<br/>src.features + src.domain<br/>3 package phu thuoc"]
+  shared["Ha tang dung chung<br/>src.shared + src.services + src.utils<br/>3 package phu thuoc"]
+  scripts["Scripts ho tro<br/>scripts/"]
+
+  entry -->|2| app
+  app -->|3| core
+  app -->|9| business
+  app -->|8| shared
+  app -->|1| scripts
+  core -->|1 legacy facade| app
+  business -->|8| core
+  business -->|37| shared
+  business -->|2| scripts
+  shared -->|12| core
+  shared -->|1 Gold coupling| business
+  scripts -->|3| core
+  scripts -->|4| business
+  scripts -->|10| shared
+
+  classDef entry fill:#f5f5f5,stroke:#bf4520,stroke-width:2px,color:#2d3142;
+  classDef hub fill:#ececec,stroke:#4f5d75,stroke-width:1.5px,color:#2d3142;
+  class entry entry;
+  class core,shared hub;
+  linkStyle 10 stroke:#bf4520,stroke-width:2px;

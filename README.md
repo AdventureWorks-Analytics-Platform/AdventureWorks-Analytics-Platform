@@ -78,7 +78,7 @@ Initially, the application had only a thin entry point and jobs tightly coupled 
 src/app/       — orchestration and pipeline gates
 src/features/  — domain-specific business logic
 src/shared/    — shared ingestion infrastructure
-src/core/      — settings and minimal compatibility shells
+src/core/      — settings
 ```
 
 ### Phase 4A — Foundation
@@ -173,7 +173,7 @@ src/
 │   ├── bronze_snapshot_gate.py
 │   ├── cli.py
 │   └── reporter.py
-├── core/                        # Settings (pydantic-settings), compatibility shells
+├── core/                        # Settings (pydantic-settings)
 ├── shared/                      # Shared ingestion infrastructure
 │   ├── connectors/              # SQL Server + PostgreSQL connectors
 │   ├── ingestion/               # Audit, staging, quarantine, retry, checkpoint, publish
