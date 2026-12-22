@@ -16,7 +16,6 @@ BOOTSTRAP_OBJECT_INVENTORY = (
     "silver",
     "gold",
     "bronze_staging",
-    "silver_staging",
     "bronze.pipeline_run_audit",
     "bronze.pipeline_snapshot_manifest",
     "bronze.pipeline_snapshot_target",
@@ -63,8 +62,7 @@ class PlatformBootstrapJob:
                         ('bronze', 'schema'),
                         ('silver', 'schema'),
                         ('gold', 'schema'),
-                        ('bronze_staging', 'schema'),
-                        ('silver_staging', 'schema')
+                        ('bronze_staging', 'schema')
                     ) AS required(schema_name, object_type)
                     """
                 )

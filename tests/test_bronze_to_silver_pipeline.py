@@ -4,10 +4,7 @@ from src.app.bronze_snapshot_gate import BronzeSnapshotGate, REQUIRED_BRONZE_TAR
 from src.app.bronze_to_silver_pipeline import BronzeToSilverPipeline
 from src.core.settings import Settings
 from src.features.Person.jobs.person_bronze_job import PersonBronzeJob
-from src.shared.ingestion.postgres_publish_service import (
-    PostgresSilverDedupService,
-    PostgresSilverStagingValidator,
-)
+from src.shared.ingestion.dbt_jobs import DbtSilverJob
 
 
 class _FakeBronze:
@@ -324,20 +321,10 @@ def _settings(**overrides):
     return Settings(**values)
 
 
-def test_default_silver_job_wires_sql_dedup_by_default():
+def test_default_silver_job_is_dbt():
     pipeline = BronzeToSilverPipeline(settings=_settings())
 
-    assert isinstance(pipeline.silver_job.dedup_service, PostgresSilverDedupService)
-    assert isinstance(pipeline.silver_job.sql_validator, PostgresSilverStagingValidator)
-
-
-def test_default_silver_job_keeps_pandas_path_when_sql_dedup_explicitly_disabled():
-    pipeline = BronzeToSilverPipeline(
-        settings=_settings(silver_sql_dedup_enabled=False)
-    )
-
-    assert pipeline.silver_job.dedup_service is None
-    assert pipeline.silver_job.sql_validator is None
+    assert isinstance(pipeline.silver_job, DbtSilverJob)
 
 
 def test_sales_and_person_bronze_complete_before_silver():

@@ -4,7 +4,6 @@
 CREATE SCHEMA IF NOT EXISTS bronze;
 CREATE SCHEMA IF NOT EXISTS bronze_staging;
 CREATE SCHEMA IF NOT EXISTS silver;
-CREATE SCHEMA IF NOT EXISTS silver_staging;
 CREATE SCHEMA IF NOT EXISTS gold;
 
 -- Create schema metadata tables in bronze for tracking

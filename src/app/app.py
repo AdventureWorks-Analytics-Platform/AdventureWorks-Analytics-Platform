@@ -7,7 +7,7 @@ from src.features.Production.jobs.production_bronze_job import ProductionBronzeJ
 from src.app.bronze_to_silver_pipeline import BronzeToSilverPipeline
 from src.app.pipeline_runner import PipelineRunner
 from src.shared.ingestion.dbt_jobs import DbtGoldJob, DbtSilverJob
-from src.shared.ingestion.postgres_version_cleanup import PostgresVersionCleanup
+from src.shared.ingestion.postgres_history_cleanup import PostgresHistoryCleanup
 from src.shared.services.connection_health_service import ConnectionHealthService
 from src.core.settings import Settings, get_settings
 
@@ -42,7 +42,7 @@ class App:
             bronze_to_silver_pipeline=self.bronze_to_silver_pipeline,
             gold_pipeline=self.gold_pipeline,
             settings=self.settings,
-            version_cleanup=PostgresVersionCleanup(self.settings),
+            version_cleanup=PostgresHistoryCleanup(self.settings),
         )
         self._running = False
 

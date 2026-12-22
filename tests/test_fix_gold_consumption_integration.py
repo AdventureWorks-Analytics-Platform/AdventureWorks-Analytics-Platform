@@ -259,22 +259,18 @@ def test_expired_lease_cannot_be_renewed_but_can_be_taken_over(owner):
     assert lease.release(owner) is True
 
 
-def test_silver_rerun_uses_new_schema_and_cleanup_keeps_published_one():
+def test_silver_pointer_serves_only_the_finalized_snapshot():
     service = PostgresSilverPublishService()
     snapshot = str(uuid4())
-    published = service.begin_snapshot(snapshot, "run-1")
+    published = f"silver_t{uuid4().hex}"
     _execute(
+        f'CREATE SCHEMA "{published}"',
         *[
             f'CREATE TABLE "{published}"."{table}" (id INTEGER)'
             for table in service.required_tables
-        ]
+        ],
     )
     service.finalize_snapshot(published, snapshot)
-
-    rerun = service.begin_snapshot(snapshot, "run-2")
-    assert rerun != published
-    assert service.cleanup_snapshot(rerun) is True
-    assert service.cleanup_snapshot(published) is False
 
     loaded = service.load_published_snapshot(snapshot)
     assert loaded["candidate_schema"] == published

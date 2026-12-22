@@ -53,9 +53,9 @@ Set the `POSTGRES_*` environment variables for the PowerShell session before run
 Source (SQL Server — AdventureWorks2012)
     ↓  Extract
 Bronze Layer   — raw data + audit / lineage / staging / quarantine
-    ↓  Validate & Clean
+    ↓  dbt: record history, clean, test
 Silver Layer   — 6 standardized tables with snapshot identity
-    ↓  Model
+    ↓  dbt: model, test, swap
 Gold Layer     — star schema: 5 dimensions + fact_sales
     ↓
 Dashboard      — Sales Performance reporting (Power BI)
@@ -64,8 +64,8 @@ Dashboard      — Sales Performance reporting (Power BI)
 | Layer | Role | Outcome |
 |---|---|---|
 | Bronze | Raw landing with audit and lineage | Source data, per-run staging, rejected records, retry-safe publication |
-| Silver | Cleaning and standardization | 6 clean analytical tables with snapshot identity |
-| Gold | Analytical model | 5 dimensions, `fact_sales`, KPI validation, versioned publication |
+| Silver | Cleaning and standardization (dbt) | 6 clean analytical tables, Bronze row history in `history` |
+| Gold | Analytical model (dbt) | 5 dimensions, `fact_sales`, tested, current + 1 previous version |
 | Dashboard | Consumption / reporting | Sales Performance reporting from analytical output |
 
 ---
@@ -107,13 +107,12 @@ Before Silver runs, `BronzeSnapshotGate` checks that all 7 required Bronze resul
 
 The `snapshot_id` groups the outputs of one pipeline execution; it is not a SQL Server transaction snapshot. The gate does not freeze the source database or guarantee that all seven extracts observed the exact same point in time.
 
-Silver then runs in a fixed dependency order:
+Silver is built by dbt (`dbt/models/silver`), in one `dbt build --selector silver`:
 
-```text
-sales_order_header → sales_order_detail → customer → sales_territory → product → sales_person
-```
+1. 7 snapshots (`dbt/snapshots/bronze_history.yml`) record every changed Bronze row in the `history` schema, using the row hash `_record_hash`. A row that stopped being valid keeps its `dbt_valid_to`; rows not valid for more than 90 days are deleted after each successful run.
+2. 6 models rebuild the Silver tables in place, one row per key (the latest load wins), followed by 32 tests (keys, nulls, blank names, relationships).
 
-Bronze has 7 targets, but Silver publishes 6 tables because this is a Sales-focused analytical layer, not a one-to-one copy of Bronze. `bronze.person` is a lookup dependency used to add names to individual customers and salespeople; it does not have its own Silver target. For each of the 6 outputs, Silver reads Bronze in chunks, checks schemas, converts data types, runs business cleaners, quarantines conversion errors, checks grain/primary keys, deduplicates, and validates the staged result before publication. Cleaned data is staged and validated before it is published; it is not inserted directly into the consumer-facing Silver tables.
+Bronze has 7 targets, but Silver publishes 6 tables because this is a Sales-focused analytical layer, not a one-to-one copy of Bronze. `bronze.person` is a lookup dependency used to add names to individual customers and salespeople.
 
 **Output — 6 clean tables:**
 
@@ -126,7 +125,7 @@ silver.product_clean
 silver.sales_person_clean
 ```
 
-Silver is ready for Gold only when all 6 tables have been published with the same `source_snapshot_id`.
+When a test fails the run stops before Gold. Silver is replaced in place, so it may then hold the failed data while Gold keeps serving the last good version. After the tests pass, `silver.silver_current_pointer` records the snapshot Silver holds, and Gold only reads Silver for that snapshot.
 
 ### Phase 4D — Gold: Safe Analytical Layer (Star Schema)
 
@@ -141,16 +140,11 @@ gold.dim_salesperson
 gold.fact_sales          (grain: sales_order_detail_id)
 ```
 
-Small dimension tables are read in full. `fact_sales` is read in stable-key batches. Before publication, Gold checks:
+Gold is built by dbt (`dbt/models/gold`) and tested before anyone sees it: primary and foreign keys, not-null and unique columns, and a test that revenue, quantity and order counts match Silver exactly.
 
-- schema, types, and metadata;
-- primary keys, nullability, and uniqueness;
-- fact grain and orphan references;
-- measure formulas;
-- KPIs against the Silver baseline (default tolerance: 2%);
-- primary/foreign key constraints on the candidate schema.
+Gold is never built in the schema consumers read. The pipeline builds it in `gold_a` or `gold_b`, whichever is not in use, and records the dbt result in `bronze.dbt_candidate_validation`. Only when every test passed does one transaction repoint the stable views `gold.dim_*` / `gold.fact_sales`, `gold.gold_current_pointer` and `gold.gold_publication_audit` to the new build. If anything fails, the previous version keeps serving (fail-closed). The other schema keeps the previous version until the next build, so there is always one version to go back to. A dbt pre-hook refuses to rebuild the schema in use.
 
-Gold does not write directly to the version currently serving consumers. A candidate is built in a separate schema/version, then the current pointer is updated atomically. If building, validation, constraints, KPIs, or publication fails, the previous Gold version continues serving data (fail-closed). Consumers (Power BI, `validate_sales_kpis.py`, `validate_dashboard_metrics.py`) read the stable views `gold.dim_*` / `gold.fact_sales`; the publish transaction repoints those views to the new `gold_vNNN` schema together with the pointer. On the first publish, legacy physical tables with those names (from `03_create_gold_schema.sql`) are renamed to `gold.<table>__legacy` and kept. Each publish drops and recreates the views in the same transaction (column changes between versions do not block publication), with `lock_timeout` bounded by `GOLD_PUBLISH_LOCK_TIMEOUT_SECONDS` (default 30). Database roles: the pipeline role must own the legacy `gold.<table>` tables (needed for the one-time rename) and have CREATE on schema `gold`. Grants on the legacy tables stay with `gold.<table>__legacy`; the new views need `GRANT SELECT` for the BI role. Set `GOLD_CONSUMER_READ_ROLE=<role>` to have every publish grant it, or grant it by hand after the first publish.
+Consumers (Power BI, `validate_sales_kpis.py`, `validate_dashboard_metrics.py`) read the views. The publish drops and recreates them in the same transaction (column changes between versions do not block publication), with `lock_timeout` bounded by `GOLD_PUBLISH_LOCK_TIMEOUT_SECONDS` (default 30). The new views need `GRANT SELECT` for the BI role: set `GOLD_CONSUMER_READ_ROLE=<role>` to have every publish grant it.
 
 ---
 
@@ -167,8 +161,9 @@ main.py                          # Application entry point
            │    ├─→ PersonBronzeJob         # Extract person
            │    ├─→ ProductionBronzeJob     # Extract product
            │    ├─→ BronzeSnapshotGate      # Validate 7 Bronze tables share snapshot_id
-           │    └─→ SalesSilverJob          # Clean, transform → 6 Silver tables
-           └─→ SalesGoldJob                # Build star schema, KPI check, atomic publish
+           │    └─→ DbtSilverJob            # dbt: history snapshots + 6 Silver tables + tests
+           ├─→ DbtGoldJob                  # dbt: star schema in gold_a/gold_b + tests, then swap
+           └─→ PostgresHistoryCleanup      # Delete history rows invalid for > 90 days
 
 src/
 ├── app/                         # Orchestration: pipeline runner, gates, CLI, reporter
@@ -185,9 +180,9 @@ src/
 │   ├── services/                # ConnectionHealthService
 │   └── security/                # Log redaction (che password/credentials trong log)
 ├── features/
-│   ├── Sales_Performance/       # Sales Bronze / Silver / Gold + domain logic
+│   ├── Sales_Performance/       # Sales Bronze + domain logic
 │   │   ├── domain/bronze/       # SalesExtractor, BronzeLoader, BronzeValidator
-│   │   └── jobs/                # sales_bronze_job, sales_silver_job, sales_gold_job
+│   │   └── jobs/                # Sales Bronze jobs
 │   ├── Person/                  # Person Bronze ownership
 │   └── Production/              # Product/Production Bronze ownership
 └── utils/                       # Logger, helpers
@@ -195,10 +190,11 @@ src/
 scripts/
 ├── source/                      # Extraction / profiling from the source system
 ├── ingestion/                   # Operational ingestion wrappers
-├── transformation/              # Silver transformations
-└── warehouse/                   # PostgreSQL schema, DDL, Gold adapters
+├── transformation/              # Silver validation script
+└── warehouse/                   # PostgreSQL schema, DDL, Gold validation scripts
 
-tests/                           # 47 test files — contract, unit, integration
+dbt/                             # dbt project: snapshots, Silver and Gold models, tests
+tests/                           # 43 test files — contract, unit, integration
 docs/                            # Architecture, execution evidence, project notes
 notebooks/                       # Exploratory and analytical notebooks
 Dashboard/                       # Dashboard assets and preview image
@@ -226,29 +222,15 @@ flowchart TD
     H --> I[Annotate snapshot_id]
     I --> J[BronzeSnapshotGate]
     J -->|fail| X3[FAILED Bronze gate]
-    J -->|pass| K[SalesSilverJob]
-    K --> L[Read Bronze in chunks]
-    L --> M[Validate, transform, quarantine, deduplicate]
-    M --> N[Silver staging + checkpoint]
-    N --> O[Whole-table validation]
-    O -->|fail| X4[FAILED Silver table]
-    O -->|pass| P[Promote 6 tables into silver_v<SNAPSHOT>_<RUN>]
-    P --> P2[Validate complete candidate]
-    P2 -->|pass| P3[Update silver current pointer]
-    P2 -->|fail| X4b[Keep previous Silver pointer]
-    P3 --> Q[Silver result]
-    Q --> R[PipelineRunner result]
-    Q --> U[SilverSnapshotGate]
-    U -->|fail| X5[FAILED Gold gate]
-    U -->|pass| V[SalesGoldJob]
-    V --> W[5 dimensions full-read]
-    V --> Y[fact_sales stable-key batches]
-    W --> Z[Candidate Gold version]
-    Y --> Z
-    Z --> AA[Integrity, constraint, KPI validation]
-    AA -->|pass| AB[Atomic current pointer publish]
-    AA -->|fail| AC[Keep previous Gold]
-    AB --> R[PipelineRunner result]
+    J -->|pass| K[dbt snapshot: Bronze row history]
+    K --> L[dbt: 6 Silver tables in place + tests]
+    L -->|fail| X4[FAILED Silver, Gold unchanged]
+    L -->|pass| P3[Update silver current pointer]
+    P3 --> V[dbt: Gold in gold_a or gold_b, the one not in use + tests]
+    V -->|fail| AC[Keep current Gold]
+    V -->|pass| AB[One transaction: views, pointer, audit]
+    AB --> CL[Delete history rows invalid for > 90 days]
+    CL --> R[PipelineRunner result]
 ```
 
 ---
@@ -264,10 +246,11 @@ This is a collection of reusable services injected into every domain job. Each s
 | `quarantine_service.py` | A bad row (for example, a failed type cast or missing primary key) does not fail the whole batch. It is stored separately in `bronze.rejected_records` with the failure reason for later review. |
 | `checkpoint_manager.py` | Records the last successfully committed batch. If the pipeline is interrupted, the next run skips completed batches and resumes from where it stopped. |
 | `retry_policy.py` | Automatically retries up to 3 times with increasing delays for transient errors (such as intermittent database connections or timeouts) instead of failing immediately. |
-| `postgres_publish_service.py` | Publishes Silver by swapping staging data into the production table in a transaction, ensuring consumers always read a complete version and never partial data. |
-| `postgres_gold_publish_service.py` | Provides the same behavior for Gold: builds a candidate in a separate schema and updates the current pointer only after the candidate passes all validation. |
-| `postgres_gold_constraint_service.py` | Checks primary and foreign key constraints on the Gold candidate before publication. |
-| `postgres_gold_reconciliation_service.py` | Compares the Gold candidate with its Silver source to detect missing or extra rows. |
+| `postgres_publish_service.py` | Publishes Bronze by swapping staging data into the production table in one transaction, and records which snapshot Silver holds (`silver.silver_current_pointer`). |
+| `dbt_jobs.py` | Runs dbt for Silver and Gold, records every run in `bronze.dbt_candidate_validation`, and stops on any failed model or test. |
+| `postgres_dbt_gold.py` | Picks `gold_a` or `gold_b` for the next build and publishes it only if it is the tested build of this snapshot. |
+| `postgres_gold_publish_service.py` | Moves the `gold.*` views, the current pointer and the publication audit to a new Gold build in one transaction, under the writer lease. |
+| `postgres_history_cleanup.py` | Deletes `history` rows that stopped being valid more than 90 days ago. |
 | `ingestion_models.py` | Shared dataclass models: `RunAudit`, `TableLoadAudit`, `BatchLoadAudit`, `RejectedRecord`, and `TableSpec`. |
 
 ---
@@ -397,7 +380,7 @@ python -m pytest -q
 
 Tests marked `@pytest.mark.integration` connect to the databases, read and write data, and verify end-to-end behavior. CI runs this test lane only when the database prerequisites are available.
 
-**47 test files** cover: architecture contracts; Bronze (extraction, staging, audit, quarantine, retry, checkpoint, publication, resume); Silver (transformation, rejection, deduplication, gating); and Gold (builders, grain, validation, KPIs, constraints, retry, reruns, publication preservation).
+**43 test files** cover: architecture contracts; Bronze (extraction, staging, audit, quarantine, retry, checkpoint, publication, resume); Silver (dbt models, tests, row history, gating); and Gold (dbt build, tests, swap, publication, constraints, retry, reruns, publication preservation).
 
 ---
 
@@ -407,11 +390,11 @@ Tests marked `@pytest.mark.integration` connect to the databases, read and write
 |---|---|---|
 | Phase 4A | Foundation: injectable services, pydantic-settings, TableSpec, result model | ✅ Done |
 | Phase 4B | Bronze runtime: audit, quarantine, staging, retry/reconciliation, atomic publication | ✅ Done |
-| Phase 4C | Silver runtime: chunked processing, validation, deduplication, checkpoints, publication gate | ✅ Done |
-| Phase 4D | Gold runtime: injectable job, Silver snapshot gate, candidate staging, KPI/constraint validation, atomic publication | ✅ Done |
+| Phase 4C | Silver with dbt: history snapshots, 6 models, 32 tests, snapshot pointer | ✅ Done |
+| Phase 4D | Gold with dbt: build aside in gold_a/gold_b, tests, atomic view swap | ✅ Done |
 | Phase 4E | CLI + focused delivery tests | ✅ Done |
 
-**Latest test results:** **204 tests passed**
+**Latest test results:** 179 unit tests and 43 PostgreSQL integration tests passed
 
 ---
 

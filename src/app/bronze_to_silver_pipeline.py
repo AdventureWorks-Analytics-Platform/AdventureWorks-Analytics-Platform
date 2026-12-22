@@ -13,12 +13,7 @@ from src.features.Production.jobs.production_bronze_job import ProductionBronzeJ
 from src.features.Sales_Performance.jobs.sales_bronze_ingestion_job import (
     SalesBronzeIngestionJob,
 )
-from src.features.Sales_Performance.jobs.sales_silver_job import SalesSilverJob
-from src.shared.ingestion.postgres_publish_service import (
-    PostgresSilverPublishService,
-    PostgresSilverStagingWriter,
-    build_silver_sql_dedup_kwargs,
-)
+from src.shared.ingestion.dbt_jobs import DbtSilverJob
 from src.shared.ingestion.postgres_snapshot_manifest import (
     PostgresSnapshotManifestStore,
     SnapshotRecoveryError,
@@ -44,12 +39,7 @@ class BronzeToSilverPipeline:
             PersonBronzeJob(self.settings),
             ProductionBronzeJob(self.settings),
         )
-        self.silver_job = silver_job or SalesSilverJob(
-            settings=self.settings,
-            staging_writer=PostgresSilverStagingWriter(self.settings),
-            publish_service=PostgresSilverPublishService(self.settings),
-            **build_silver_sql_dedup_kwargs(self.settings),
-        )
+        self.silver_job = silver_job or DbtSilverJob(self.settings)
         self.snapshot_gate = snapshot_gate or BronzeSnapshotGate()
         self.snapshot_manifest = (
             snapshot_manifest

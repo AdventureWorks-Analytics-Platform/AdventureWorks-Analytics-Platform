@@ -4,7 +4,6 @@ import pandas as pd
 import psycopg2
 import pytest
 
-from scripts.transformation.silver.sales_silver_clean import clean_customer
 from src.core.settings import Settings
 from src.features.Sales_Performance.domain.bronze.bronze_validator import (
     BronzeValidator,
@@ -117,25 +116,3 @@ def test_source_failure_is_audited_instead_of_escaping():
     # A new load never reuses the batch identity of an earlier load.
     assert first["load_id"] != second["load_id"]
     assert len({batch.batch_id for batch in audit.batches}) == 2
-
-
-def test_clean_customer_accepts_frames_with_dropped_rows():
-    frame = pd.DataFrame(
-        {
-            "CustomerID": [1, 2, 3],
-            "PersonID": [None, 10, None],
-            "StoreID": [5, None, 6],
-            "TerritoryID": [1, 1, 1],
-            "AccountNumber": ["A1", "A2", "A3"],
-            "_source_system": "s",
-            "_load_date": "2026-01-01",
-        }
-    )
-    people = pd.DataFrame(
-        {"BusinessEntityID": [10], "FirstName": ["Ann"], "LastName": ["Lee"]}
-    )
-
-    cleaned = clean_customer(frame.iloc[1:], people)
-
-    names = cleaned.set_index("customer_id")["customer_name"].to_dict()
-    assert names == {2: "Ann Lee", 3: "A3"}

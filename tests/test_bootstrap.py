@@ -13,7 +13,6 @@ class _Connection:
                 ("silver", "schema", True),
                 ("gold", "schema", True),
                 ("bronze_staging", "schema", True),
-                ("silver_staging", "schema", True),
             ],
             [
                 ("pipeline_run_audit", "table", True),

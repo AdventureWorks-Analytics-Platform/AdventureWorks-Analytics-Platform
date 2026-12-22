@@ -1,19 +1,13 @@
+from itertools import count
+
 import pytest
 
 from src.shared.connectors.postgres_connector import PostgreSQLConnector
-from src.shared.ingestion.postgres_gold_constraint_service import (
-    PostgresGoldCandidateService,
-)
 from src.shared.ingestion.postgres_gold_publish_service import (
     POINTER_TABLE,
     PostgresGoldPublicationError,
     PostgresGoldPublishService,
 )
-from src.features.Sales_Performance.jobs.sales_gold_job import (
-    GOLD_TABLE_SPECS,
-    GoldExecutionIdentity,
-)
-from tests._gold_frames import _frames
 
 
 pytestmark = [
@@ -33,12 +27,26 @@ def pointer_cleanup():
         connection.execute_query("DROP TABLE IF EXISTS gold.gold_publication_audit")
 
 
+_versions = count(901)
+
+
 def _candidate(run_id):
-    return PostgresGoldCandidateService().prepare_candidate(
-        _frames(),
-        GoldExecutionIdentity.create(run_id, f"snapshot-{run_id}"),
-        GOLD_TABLE_SPECS,
-    )
+    """A complete Gold build: one row in each of the six tables."""
+    version = f"v{next(_versions)}"
+    schema = f"gold_{version}"
+    with PostgreSQLConnector() as connection:
+        connection.execute_query(f"CREATE SCHEMA {schema}")
+        for table in PostgresGoldPublishService.required_tables:
+            connection.execute_query(
+                f"CREATE TABLE {schema}.{table} "
+                "AS SELECT 1 AS id, 2 AS order_qty, 20.0 AS line_total"
+            )
+    return {
+        "candidate_schema": schema,
+        "gold_version": version,
+        "source_snapshot_id": f"snapshot-{run_id}",
+        "tables": {t: {"rows": 1} for t in PostgresGoldPublishService.required_tables},
+    }
 
 
 def _drop_candidate(candidate):

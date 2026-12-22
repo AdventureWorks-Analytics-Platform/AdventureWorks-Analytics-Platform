@@ -28,7 +28,6 @@ def ensure_ingestion_schema(settings: Settings | None = None) -> dict[str, objec
         connection.execute_query("CREATE SCHEMA IF NOT EXISTS silver")
         connection.execute_query("CREATE SCHEMA IF NOT EXISTS gold")
         connection.execute_query("CREATE SCHEMA IF NOT EXISTS bronze_staging")
-        connection.execute_query("CREATE SCHEMA IF NOT EXISTS silver_staging")
         connection.execute_query(
             """
             CREATE TABLE IF NOT EXISTS bronze.platform_schema_version (
@@ -238,7 +237,6 @@ def ensure_ingestion_schema(settings: Settings | None = None) -> dict[str, objec
             "silver",
             "gold",
             "bronze_staging",
-            "silver_staging",
             "bronze.platform_schema_version",
             "bronze.pipeline_run_audit",
             "bronze.pipeline_snapshot_manifest",
