@@ -308,3 +308,63 @@ def test_real_lease_renew_does_not_extend_an_expired_lease(monkeypatch):
     (statement,) = _RecordingConnector.statements
     assert statement.startswith("UPDATE bronze.pipeline_writer_lease")
     assert "AND expires_at > clock_timestamp()" in statement
+
+
+class _FlakyLease:
+    """Renew follows a script: None succeeds, an exception is raised."""
+
+    settings = type(
+        "S",
+        (),
+        {
+            "pipeline_writer_lease_ttl_seconds": 900,
+            "pipeline_writer_lease_heartbeat_seconds": 60,
+        },
+    )()
+
+    def __init__(self, *outcomes):
+        self.outcomes = list(outcomes)
+
+    def renew(self, owner_id):
+        outcome = self.outcomes.pop(0)
+        if outcome is not None:
+            raise outcome
+
+
+def _heartbeat(lease, now):
+    from src.shared.ingestion.postgres_writer_lease import WriterLeaseHeartbeat
+
+    return WriterLeaseHeartbeat(lease, "owner-a", clock=lambda: now[0])
+
+
+def test_heartbeat_keeps_the_lease_through_a_short_outage():
+    now = [0.0]
+    heartbeat = _heartbeat(_FlakyLease(ConnectionError("db down"), None), now)
+
+    now[0] = 60
+    heartbeat._renew()  # one failed beat, well inside the TTL
+    now[0] = 120
+    heartbeat.assert_owned()  # the next renew works again
+
+
+def test_heartbeat_gives_up_when_the_outage_outlasts_the_ttl():
+    from src.shared.ingestion.postgres_writer_lease import WriterLeaseLostError
+
+    now = [0.0]
+    heartbeat = _heartbeat(_FlakyLease(ConnectionError("db down")), now)
+
+    now[0] = 900
+    with pytest.raises(WriterLeaseLostError, match="db down"):
+        heartbeat.assert_owned()
+
+
+def test_heartbeat_stops_at_once_when_another_owner_holds_the_lease():
+    from src.shared.ingestion.postgres_writer_lease import WriterLeaseLostError
+
+    lost = WriterLeaseLostError("owned by owner-b")
+    heartbeat = _heartbeat(_FlakyLease(lost), [0.0])
+
+    with pytest.raises(WriterLeaseLostError, match="owner-b"):
+        heartbeat.assert_owned()
+    with pytest.raises(WriterLeaseLostError):
+        heartbeat.assert_owned()  # stays lost; no second renew is tried

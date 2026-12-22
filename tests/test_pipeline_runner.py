@@ -414,3 +414,57 @@ def test_gold_failure_is_failed_and_keeps_upstream_results():
     assert result["error_message"] is None
     assert result["silver"] is not None
     assert events == ["health", "bootstrap", "bronze_silver", "gold"]
+
+
+class _RunAudit:
+    def __init__(self, fail=False):
+        self.runs = []
+        self.fail = fail
+
+    def record_run(self, audit):
+        if self.fail:
+            raise ConnectionError("audit store down")
+        self.runs.append(audit)
+
+
+def test_every_run_leaves_one_audit_row_with_the_failed_stage():
+    audit = _RunAudit()
+    ok = PipelineRunner(_Health(), _Bootstrap(), _Stage(), run_audit=audit).run()
+    failed = PipelineRunner(
+        _Health(), _Bootstrap(), _Stage("FAILED"), run_audit=audit
+    ).run()
+    unhealthy = PipelineRunner(
+        _Health("degraded"), _Bootstrap(), _Stage(), run_audit=audit
+    ).run()
+
+    assert [(run.run_id, run.status.value) for run in audit.runs] == [
+        (ok["run_id"], "SUCCESS"),
+        (failed["run_id"], "FAILED"),
+        (unhealthy["run_id"], "FAILED"),
+    ]
+    assert audit.runs[0].error_message is None
+    assert audit.runs[1].error_message.startswith("silver: ")
+    assert audit.runs[2].error_message.startswith("health: ")
+    assert all(run.pipeline_name == "adventureworks" for run in audit.runs)
+
+
+def test_a_broken_audit_store_does_not_change_the_run_result():
+    result = PipelineRunner(
+        _Health(), _Bootstrap(), _Stage(), run_audit=_RunAudit(fail=True)
+    ).run()
+
+    assert result["status"] == "SUCCESS"
+
+
+def test_a_crashed_run_is_audited_and_still_raised():
+    class _CrashingStage(_Stage):
+        def run(self, *args, **kwargs):
+            raise RuntimeError("boom")
+
+    audit = _RunAudit()
+    with pytest.raises(RuntimeError, match="boom"):
+        PipelineRunner(_Health(), _Bootstrap(), _CrashingStage(), run_audit=audit).run()
+
+    (run,) = audit.runs
+    assert (run.status.value, run.error_type) == ("FAILED", "RuntimeError")
+    assert run.error_message == "runner: boom"

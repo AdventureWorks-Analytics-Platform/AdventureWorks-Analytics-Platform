@@ -8,6 +8,7 @@ from time import perf_counter
 from typing import Any
 from uuid import uuid4
 
+from src.shared.ingestion.ingestion_models import IngestionStatus, RunAudit
 from src.shared.observability.structured_logging import emit_event
 from src.shared.ingestion.postgres_writer_lease import (
     PostgresWriterLease,
@@ -32,6 +33,7 @@ class PipelineRunner:
         clock=perf_counter,
         writer_lease: PostgresWriterLease | None = None,
         version_cleanup: Any | None = None,
+        run_audit: Any | None = None,
     ):
         self.health_service = health_service
         self.bootstrap_job = bootstrap_job
@@ -41,6 +43,7 @@ class PipelineRunner:
         self.reporter = reporter
         self.clock = clock
         self.version_cleanup = version_cleanup
+        self.run_audit = run_audit
         self.writer_lease = (
             writer_lease
             if writer_lease is not None
@@ -51,7 +54,66 @@ class PipelineRunner:
     valid_stages = {"full", "bronze", "silver", "gold"}
     success_statuses = {"SUCCESS", "SUCCESS_WITH_REJECTIONS"}
 
-    def run(
+    def run(self, *args, **kwargs) -> dict[str, object]:
+        """Run the pipeline and leave one row per run in the run audit."""
+        started_at = datetime.now(timezone.utc)
+        try:
+            result = self._run(*args, **kwargs)
+        except Exception as exc:
+            self._record_run(
+                {
+                    "run_id": str(uuid4()),
+                    "mode": kwargs.get("mode", args[0] if args else "full"),
+                    "status": "FAILED",
+                    "started_at": started_at.isoformat(),
+                    "failed_stage": "runner",
+                    "error_type": type(exc).__name__,
+                    "error_message": str(exc),
+                }
+            )
+            raise
+        self._record_run(result)
+        return result
+
+    def _record_run(self, result: dict[str, Any]) -> None:
+        """Best effort: an audit write must never change the run's outcome."""
+        if self.run_audit is None:
+            return
+        failed_stage = result.get("failed_stage")
+        message = result.get("error_message")
+        if failed_stage and not message:
+            stage_result = result.get(failed_stage)
+            if isinstance(stage_result, dict):
+                message = stage_result.get("error_message") or stage_result.get("error")
+        if failed_stage:
+            message = f"{failed_stage}: {message or 'failed'}"
+        try:
+            self.run_audit.record_run(
+                RunAudit(
+                    run_id=str(result["run_id"]),
+                    pipeline_name="adventureworks",
+                    mode=str(result.get("mode") or "full"),
+                    status=IngestionStatus(result["status"]),
+                    started_at=datetime.fromisoformat(str(result["started_at"])),
+                    finished_at=datetime.now(timezone.utc),
+                    error_count=1 if failed_stage else 0,
+                    error_type=result.get("error_type")
+                    or (f"{str(failed_stage).title()}Error" if failed_stage else None),
+                    error_message=message,
+                )
+            )
+        except Exception as exc:
+            emit_event(
+                logging.getLogger(__name__),
+                logging.WARNING,
+                "run_audit.failed",
+                run_id=result.get("run_id"),
+                stage="audit",
+                status="FAILED",
+                error_type=type(exc).__name__,
+            )
+
+    def _run(
         self,
         mode: str = "full",
         stage: str = "full",

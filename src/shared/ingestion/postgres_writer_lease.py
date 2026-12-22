@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from threading import Event, Thread
+from time import monotonic
 
 from src.core.settings import Settings, get_settings
 from src.shared.connectors.postgres_connector import PostgreSQLConnector
@@ -158,10 +159,20 @@ class PostgresWriterLease:
 
 
 class WriterLeaseHeartbeat:
-    def __init__(self, lease: PostgresWriterLease, owner_id: str):
+    """Renews the lease in the background.
+
+    A failed renew is a lost lease only when another owner holds it, or when
+    no renew has succeeded for a whole TTL (the lease may have expired). Any
+    other error, such as a dropped connection, is retried on the next beat.
+    """
+
+    def __init__(self, lease: PostgresWriterLease, owner_id: str, clock=monotonic):
         self.lease = lease
         self.owner_id = owner_id
         self.interval_seconds = lease.settings.pipeline_writer_lease_heartbeat_seconds
+        self.ttl_seconds = lease.settings.pipeline_writer_lease_ttl_seconds
+        self._clock = clock
+        self._last_renewed = clock()  # the lease was just acquired
         self._stop_event = Event()
         self._thread: Thread | None = None
         self._failure: Exception | None = None
@@ -175,28 +186,31 @@ class WriterLeaseHeartbeat:
         self._thread.start()
 
     def assert_owned(self) -> None:
+        if self._failure is None:
+            self._renew()
         if self._failure is not None:
             raise WriterLeaseLostError(
                 f"pipeline writer lease heartbeat failed: {self._failure}"
             ) from self._failure
-        try:
-            self.lease.renew(self.owner_id)
-        except Exception as exc:
-            self._failure = exc
-            raise WriterLeaseLostError(
-                f"pipeline writer lease heartbeat failed: {exc}"
-            ) from exc
 
     def stop(self) -> None:
         self._stop_event.set()
         if self._thread is not None:
             self._thread.join()
 
+    def _renew(self) -> None:
+        try:
+            self.lease.renew(self.owner_id)
+        except WriterLeaseLostError as exc:
+            self._failure = exc
+        except Exception as exc:
+            if self._clock() - self._last_renewed >= self.ttl_seconds:
+                self._failure = exc
+        else:
+            self._last_renewed = self._clock()
+
     def _run(self) -> None:
         while not self._stop_event.wait(self.interval_seconds):
-            try:
-                self.lease.renew(self.owner_id)
-            except Exception as exc:
-                self._failure = exc
-                self._stop_event.set()
+            self._renew()
+            if self._failure is not None:
                 return

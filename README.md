@@ -163,7 +163,7 @@ main.py                          # Application entry point
            │    ├─→ BronzeSnapshotGate      # Validate 7 Bronze tables share snapshot_id
            │    └─→ DbtSilverJob            # dbt: history snapshots + 6 Silver tables + tests
            ├─→ DbtGoldJob                  # dbt: star schema in gold_a/gold_b + tests, then swap
-           └─→ PostgresHistoryCleanup      # Delete history rows invalid for > 90 days
+           └─→ PostgresRunCleanup          # Delete old history rows + leftover Bronze staging
 
 src/
 ├── app/                         # Orchestration: pipeline runner, gates, CLI, reporter
@@ -250,7 +250,7 @@ This is a collection of reusable services injected into every domain job. Each s
 | `dbt_jobs.py` | Runs dbt for Silver and Gold, records every run in `bronze.dbt_candidate_validation`, and stops on any failed model or test. |
 | `postgres_dbt_gold.py` | Picks `gold_a` or `gold_b` for the next build and publishes it only if it is the tested build of this snapshot. |
 | `postgres_gold_publish_service.py` | Moves the `gold.*` views, the current pointer and the publication audit to a new Gold build in one transaction, under the writer lease. |
-| `postgres_history_cleanup.py` | Deletes `history` rows that stopped being valid more than 90 days ago. |
+| `postgres_run_cleanup.py` | After a successful run: deletes `history` rows invalid for more than 90 days and drops tables left in `bronze_staging` by failed runs. |
 | `ingestion_models.py` | Shared dataclass models: `RunAudit`, `TableLoadAudit`, `BatchLoadAudit`, `RejectedRecord`, and `TableSpec`. |
 
 ---

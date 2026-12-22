@@ -330,10 +330,13 @@ def test_dbt_pipeline_keeps_a_fixed_number_of_tables(settings, monkeypatch):
                 f"interval '{days} days' "
                 "WHERE ctid = (SELECT max(ctid) FROM history.customer)"
             )
+        # A failed run left its staging table behind.
+        pg.execute_query("CREATE TABLE bronze_staging.left_by_failed_run (id int)")
 
     third = _run(settings)
     assert third["status"] == "SUCCESS", third
     assert third["cleanup"]["history_rows_deleted"] == 1
+    assert third["cleanup"]["staging_tables_dropped"] == ["left_by_failed_run"]
     assert _history(settings)["customer"] == (9, 1)
 
     # Customer 8 loses its name: Silver fails and Gold stays as it was.
