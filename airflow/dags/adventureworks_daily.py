@@ -24,7 +24,8 @@ with DAG(
     tags=["adventureworks"],
     # One retry is safe: the pipeline resumes from its checkpoints and only swaps
     # Gold after its tests pass. The timeouts stop a hung run from holding the lease.
-    default_args={"retries": 1, "retry_delay": timedelta(minutes=10)},
+    # The delay outlasts the 15-minute writer lease a killed run can leave behind.
+    default_args={"retries": 1, "retry_delay": timedelta(minutes=20)},
 ) as dag:
     run_pipeline = BashOperator(
         task_id="run_pipeline",

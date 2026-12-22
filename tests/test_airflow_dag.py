@@ -4,6 +4,7 @@ Runs where Airflow is installed (inside the Airflow container); skipped elsewher
 """
 
 import importlib.util
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -43,4 +44,6 @@ def test_report_name_does_not_need_a_logical_date():
 def test_every_task_retries_once_and_has_a_time_limit():
     for task in _load_dag().tasks:
         assert task.retries == 1
+        # A killed run leaves its writer lease for up to the 15-minute TTL.
+        assert task.retry_delay > timedelta(minutes=15)
         assert task.execution_timeout is not None
