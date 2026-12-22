@@ -2,6 +2,7 @@ services:
   postgres:
     image: postgres:15-alpine
     container_name: adventureworks-warehouse
+    restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DATABASE:-adventureworks_warehouse}
       POSTGRES_USER: ${POSTGRES_USERNAME:-postgres}

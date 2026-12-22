@@ -15,3 +15,5 @@ RUN python -m venv /opt/airflow/aw-venv \
     && /opt/airflow/aw-venv/bin/pip install --no-cache-dir -r /tmp/requirements.txt \
     && python -m venv /opt/airflow/dbt-venv \
     && /opt/airflow/dbt-venv/bin/pip install --no-cache-dir -r /tmp/requirements-dbt.txt
+# pytest in Airflow's own env, for tests/test_airflow_dag.py.
+RUN pip install --no-cache-dir pytest

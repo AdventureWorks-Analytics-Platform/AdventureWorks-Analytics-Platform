@@ -1,10 +1,10 @@
 # Phase 3 Silver Validation Report
 
-Generated at: 2026-08-31T15:40:51.559237+00:00
+Generated at: 2026-12-22T13:29:48.808137+00:00
 
 ## Table quality checks
 
-| Silver table | Bronze rows | Silver rows | Count match | Duplicate key groups | NULL checks |
+| Silver table | Bronze rows | Silver rows | Row-count check | Duplicate key groups | NULL checks |
 |---|---:|---:|---|---:|---|
 | sales_order_header_clean | 31,465 | 31,465 | PASS | 0 | sales_order_id=0; order_date=0; customer_id=0 |
 | sales_order_detail_clean | 121,317 | 121,317 | PASS | 0 | sales_order_detail_id=0; sales_order_id=0; product_id=0; order_qty=0; unit_price=0 |

@@ -418,5 +418,8 @@ docker compose -f docker-compose.airflow.yml up -d --build   # UI: http://localh
 
 - DAG `adventureworks_daily` (`airflow/dags/`) runs at 09:00 Asia/Ho_Chi_Minh: `run_pipeline` (`main.py`), then `validate_silver` and `validate_sales_kpis`. It starts paused.
 - The pipeline keeps its own writer lease, audit tables and safe Gold swap; Airflow only schedules it and keeps run history and logs.
+- Each task retries once after 10 minutes; `run_pipeline` is stopped after 2 hours and each validator after 15 minutes. There are no failure alerts yet: check the UI.
+- The containers restart with Docker (`restart: unless-stopped`), so a PC restart does not skip the 09:00 run as long as Docker Desktop starts.
+- DAG tests: `docker compose -f docker-compose.airflow.yml exec airflow bash -c "cd /opt/aw && python -m pytest tests/test_airflow_dag.py"` (skipped on the host, which has no Airflow).
 - From the container, SQL Server is reached at `host.docker.internal:1433` with a read-only SQL login (FreeTDS driver) and the warehouse at `adventureworks-warehouse:5432`. Create the login once with `scripts/setup/enable_sql_login.ps1`, which writes it to `.env`.
 

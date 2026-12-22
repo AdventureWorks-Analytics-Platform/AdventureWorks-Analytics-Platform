@@ -4,6 +4,8 @@ The pipeline keeps its own writer lease, audit and safe Gold swap; Airflow only
 schedules it and keeps the history of runs and logs.
 """
 
+from datetime import timedelta
+
 import pendulum
 from airflow.providers.standard.operators.bash import BashOperator
 from airflow.sdk import DAG
@@ -20,22 +22,28 @@ with DAG(
     # Starts paused: turn it on in the UI once a manual run has passed.
     is_paused_upon_creation=True,
     tags=["adventureworks"],
+    # One retry is safe: the pipeline resumes from its checkpoints and only swaps
+    # Gold after its tests pass. The timeouts stop a hung run from holding the lease.
+    default_args={"retries": 1, "retry_delay": timedelta(minutes=10)},
 ) as dag:
     run_pipeline = BashOperator(
         task_id="run_pipeline",
         cwd=PROJECT,
         # Bronze -> Silver -> Gold; a non-zero exit fails the task.
         bash_command=f"{PYTHON} main.py --report logs/airflow/run_$(date +%Y%m%dT%H%M%S).json",
+        execution_timeout=timedelta(hours=2),
     )
     validate_silver = BashOperator(
         task_id="validate_silver",
         cwd=PROJECT,
         bash_command=f"{PYTHON} -m scripts.transformation.silver.validate_silver",
+        execution_timeout=timedelta(minutes=15),
     )
     validate_sales_kpis = BashOperator(
         task_id="validate_sales_kpis",
         cwd=PROJECT,
         bash_command=f"{PYTHON} -m scripts.warehouse.postgres.gold.validate_sales_kpis",
+        execution_timeout=timedelta(minutes=15),
     )
 
     run_pipeline >> [validate_silver, validate_sales_kpis]
