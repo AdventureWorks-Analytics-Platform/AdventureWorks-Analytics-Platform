@@ -129,7 +129,7 @@ When a test fails the run stops before Gold. Silver is replaced in place, so it 
 
 ### Phase 4D — Gold: Safe Analytical Layer (Star Schema)
 
-Gold builds a star schema with 5 dimensions and 1 fact table:
+Gold builds a star schema with 5 dimensions and 1 fact table, plus a customer mart:
 
 ```text
 gold.dim_date
@@ -138,6 +138,7 @@ gold.dim_product
 gold.dim_territory
 gold.dim_salesperson
 gold.fact_sales          (grain: sales_order_detail_id)
+gold.customer_rfm        (grain: customer; RFM scores 1-5, segment, historical CLV)
 ```
 
 Gold is built by dbt (`dbt/models/gold`) and tested before anyone sees it: primary and foreign keys, not-null and unique columns, and a test that revenue, quantity and order counts match Silver exactly.

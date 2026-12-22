@@ -18,3 +18,15 @@ models:
         data_tests: [not_null]
       - name: line_total
         data_tests: [not_null]
+
+  - name: customer_rfm
+    description: One row per buying customer; RFM scores 1-5 (5 is best), segment and historical CLV.
+    columns:
+      - name: segment
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [Champions, Loyal, New, At risk, Lost, Need attention]
+      - name: monetary
+        data_tests: [not_null]
