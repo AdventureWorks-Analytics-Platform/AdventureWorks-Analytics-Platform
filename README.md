@@ -6,6 +6,10 @@ In addition to the Bronze, Silver, and Gold layers, the system includes a **shar
 
 > **Core design principle:** Features use shared infrastructure; shared infrastructure does not depend on any specific feature.
 
+**Interactive architecture diagram:** [open it in the browser](https://adventureworks-analytics-platform.github.io/AdventureWorks-Analytics-Platform/) (zoom, click a component to see its code links). Source: `docs/architecture/index.html`.
+
+[![Architecture diagram](docs/architecture/preview.png)](https://adventureworks-analytics-platform.github.io/AdventureWorks-Analytics-Platform/)
+
 ---
 
 ## Tech Stack

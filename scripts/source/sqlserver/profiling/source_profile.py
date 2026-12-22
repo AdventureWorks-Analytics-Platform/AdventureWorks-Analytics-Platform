@@ -37,7 +37,7 @@ INITIAL_TABLES = [
 
 
 def get_connection() -> pyodbc.Connection:
-    host = os.getenv("SQL_SERVER_HOST", "HELIOS\\HELIOS")
+    host = os.getenv("SQL_SERVER_HOST", "localhost\\SQLEXPRESS")
     database = os.getenv("SQL_SERVER_DATABASE", "AdventureWorks2012")
     driver = os.getenv("SQL_SERVER_DRIVER", "ODBC Driver 17 for SQL Server")
     connection_string = (

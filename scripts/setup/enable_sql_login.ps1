@@ -4,12 +4,15 @@
 #   and writes SQL_SERVER_AUTH_MODE / USERNAME / PASSWORD into .env.
 # The password is never printed and never put on a command line.
 param(
-    [string]$Instance = "localhost\HELIOS",
-    [string]$ServiceName = 'MSSQL$HELIOS',
+    # Named instance on this machine, e.g. localhost\SQLEXPRESS; pass -Instance for yours.
+    [string]$Instance = "localhost\SQLEXPRESS",
+    [string]$ServiceName = "",
     [string]$Database = "AdventureWorks2012",
     [string]$Login = "aw_reader"
 )
 $ErrorActionPreference = "Stop"
+# A named instance runs as the service MSSQL$<instance name>.
+if (-not $ServiceName) { $ServiceName = "MSSQL`$" + ($Instance -split "\\")[-1] }
 $envFile = Join-Path $PSScriptRoot "..\..\.env"
 
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(

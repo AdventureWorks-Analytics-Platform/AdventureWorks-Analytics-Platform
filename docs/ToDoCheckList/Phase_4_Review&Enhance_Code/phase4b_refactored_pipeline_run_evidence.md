@@ -38,7 +38,7 @@ Evidence types used below:
 | Orchestrator | `PipelineRunner` |
 | Requested stages | `bronze`, `silver` |
 | Gold stage | `NOT_REQUESTED` |
-| Source system | SQL Server `localhost\\HELIOS / AdventureWorks2012` |
+| Source system | SQL Server `localhost\\SQLEXPRESS / AdventureWorks2012` |
 | Warehouse | PostgreSQL `localhost:5432 / adventureworks_warehouse` |
 | Python environment | `.venv\\Scripts\\python.exe` |
 | Batch size | `10,000` in the recorded configuration |

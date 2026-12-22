@@ -473,7 +473,7 @@ git push origin feature/phase3-sales-performance
 - **Gold Layer SQL**: `scripts/warehouse/postgres/gold/sales_gold_load.py`
 - **KPI Validation**: `scripts/warehouse/postgres/gold/validate_sales_kpis.py`
 - **Documentation**: `docs/ToDoCheckList/Phase_3_Sales_Performance/`
-- **Repository**: https://github.com/helios-2k6/AdventureWorks-Analytics-Platform
+- **Repository**: https://github.com/AdventureWorks-Analytics-Platform/AdventureWorks-Analytics-Platform
 
 ---
 
