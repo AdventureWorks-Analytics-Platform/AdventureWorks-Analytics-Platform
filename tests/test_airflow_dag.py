@@ -11,7 +11,9 @@ import pytest
 # The repo has its own airflow/ folder, so probe a module only real Airflow has.
 pytest.importorskip("airflow.sdk")
 
-DAG_FILE = Path(__file__).resolve().parents[1] / "airflow" / "dags" / "adventureworks_daily.py"
+DAG_FILE = (
+    Path(__file__).resolve().parents[1] / "airflow" / "dags" / "adventureworks_daily.py"
+)
 
 
 def _load_dag():
