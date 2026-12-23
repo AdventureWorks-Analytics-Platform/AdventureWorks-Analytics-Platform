@@ -10,7 +10,16 @@ airflow api-server --port 8080 &
 until python -c "import urllib.request as u; u.urlopen('http://localhost:8080/api/v2/monitor/health', timeout=2)" 2>/dev/null; do
     sleep 2
 done
-echo "start.sh: API server is up, starting the scheduler"
+
+# Airflow builds the API that tasks call on its first request, which took 30-36 s and made
+# the first task time out. Any /execution call triggers it; the health one needs no login.
+SECONDS=0
+if python -c "import urllib.request as u; u.urlopen('http://localhost:8080/execution/health', timeout=180)" 2>/dev/null; then
+    echo "start.sh: task API warmed up in ${SECONDS}s"
+else
+    echo "start.sh: task API warm-up failed after ${SECONDS}s, continuing"
+fi
+echo "start.sh: starting the scheduler"
 
 airflow dag-processor &
 airflow triggerer &
