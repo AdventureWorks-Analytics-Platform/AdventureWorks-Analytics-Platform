@@ -468,3 +468,28 @@ def test_a_crashed_run_is_audited_and_still_raised():
     (run,) = audit.runs
     assert (run.status.value, run.error_type) == ("FAILED", "RuntimeError")
     assert run.error_message == "runner: boom"
+
+
+def test_only_layers_that_read_the_source_check_sql_server():
+    class _SplitHealth(_Health):
+        def check_warehouse(self):
+            return {"status": "ok"}
+
+    def run(stage, **options):
+        # SQL Server is off: check_all fails, check_warehouse passes.
+        runner = PipelineRunner(
+            _SplitHealth("degraded"), _Bootstrap(), _Stage(), _OrderedGold([])
+        )
+        return runner.run(stage=stage, **options)["failed_stage"]
+
+    assert run("full") == run("bronze") == "health"
+    assert run("silver", recovery_snapshot_id="s", lease_owner_id="o") is None
+    assert run("gold", source_snapshot_id="s") is None
+
+
+def test_audit_names_the_layer_of_a_separate_run():
+    audit = _RunAudit()
+    PipelineRunner(_Health(), _Bootstrap(), _Stage(), run_audit=audit).run(
+        stage="bronze"
+    )
+    assert audit.runs[0].pipeline_name == "adventureworks.bronze"

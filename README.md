@@ -58,10 +58,9 @@ The work is split in three: **Python** moves data in, **dbt** turns it into Silv
 
 ```text
 Airflow (09:00 daily)
-  └─ run_pipeline: python main.py
-       ├─ Python: SQL Server -> Bronze (staging, quarantine, checkpoints, audit)
-       ├─ dbt build --selector silver   (history snapshots + Silver models + tests)
-       └─ dbt build --selector gold     (Gold into the spare schema + tests, then swap)
+  ├─ bronze: main.py --stage bronze   Python: SQL Server -> Bronze (staging, quarantine, checkpoints, audit)
+  ├─ silver: main.py --stage silver   dbt build --selector silver (history snapshots + Silver models + tests)
+  ├─ gold:   main.py --stage gold     dbt build --selector gold (Gold into the spare schema + tests, then swap)
   └─ validate_silver, validate_sales_kpis  (independent Python checks)
 ```
 
@@ -100,12 +99,19 @@ Airflow runs tasks on a schedule, in order, and keeps a history of every run wit
 |---|---|
 | DAG (a workflow) | `adventureworks_daily` in `airflow/dags/adventureworks_daily.py` |
 | Schedule | `0 9 * * *` in `Asia/Ho_Chi_Minh`, `catchup=False` (missed days are not run afterwards) |
-| Tasks | 3 `BashOperator`s: `run_pipeline`, then `validate_silver` and `validate_sales_kpis` in parallel |
-| Retries, time limits | 1 retry after 20 minutes; 2 h limit on the pipeline, 15 min on each check |
-| One run at a time | `max_active_runs=1`, and the pipeline also holds a writer lease in the warehouse |
+| Tasks | 5 `BashOperator`s: `bronze`, `silver`, `gold`, then `validate_silver` and `validate_sales_kpis` in parallel |
+| Passing data (XCom) | `bronze` returns its `snapshot_id` and `lease_owner_id`; `silver` and `gold` read them, so every layer works on the same snapshot |
+| Retries, time limits | 1 retry per task after 20 minutes; limits: `bronze` 90 min, `silver` and `gold` 40 min, each check 15 min |
+| One run at a time | `max_active_runs=1`, and each layer holds a writer lease in the warehouse while it works |
 | Where it runs | Docker: `docker-compose.airflow.yml` (Airflow + its own Postgres for run history) |
 
-Airflow only *starts* the pipeline. Everything that keeps data safe (checkpoints, quarantine, audit, the Gold swap) lives in the pipeline itself, so `python main.py` works the same with or without Airflow.
+Airflow only *starts* the pipeline. Everything that keeps data safe (checkpoints, quarantine, audit, the Gold swap) lives in the pipeline itself, so `python main.py` still runs all layers at once without Airflow.
+
+**When a layer fails.** Only that task runs again, 20 minutes later; the finished layers are not repeated, so a failed `gold` does not read SQL Server again. To retry by hand, clear the failed task in the UI (keep "Downstream" selected).
+
+- The writer lease is taken and released by each layer. It is free between tasks and during the retry delay. A killed task leaves its lease for up to 15 minutes, which is why the delay is 20.
+- If another Bronze load started in between, `silver` refuses the older snapshot ("is not the newest") and `gold` refuses a Silver built from another snapshot. Clear `bronze` to start again.
+- `bronze.pipeline_run_audit` gets one row per layer: `adventureworks.bronze`, `adventureworks.silver`, `adventureworks.gold`. A full `python main.py` run still writes one `adventureworks` row. The cleanup of old rows runs once, after Gold.
 
 Common actions:
 
@@ -116,7 +122,7 @@ Common actions:
 ### Things that differ in bigger companies
 
 - **Executors and scale.** Here one container runs everything (LocalExecutor). Larger teams use CeleryExecutor or KubernetesExecutor so tasks run on separate workers.
-- **One task per step.** Here one task runs the whole pipeline. Big DAGs often split extract, each dbt layer, and checks into separate tasks (or use a tool such as Cosmos to turn each dbt model into a task), so one failure can be retried alone.
+- **One task per step.** Here each layer is one task, so a failed layer can be retried alone. Bigger DAGs often go further and turn each source table or each dbt model into a task (for example with Cosmos).
 - **dbt in CI and environments.** Teams keep `dev`, `staging` and `prod` targets, build only changed models in pull requests (`state:modified+` with `--defer`), and use `dbt source freshness` to catch late data.
 - **Incremental models.** Here every model is rebuilt in full, which is fine for this data size. Large fact tables use `materialized='incremental'` to add only new rows.
 - **Alerts and on-call.** Here Healthchecks.io sends one email when a run fails or never happens (see [Email alerts](#email-alerts)). Companies send `on_failure_callback` to Slack or PagerDuty with an on-call rota.
@@ -125,8 +131,8 @@ Common actions:
 ### Problems teams often run into
 
 - **Backfills and `catchup`.** Turning on a DAG with an old `start_date` and `catchup=True` starts one run per missed day. This DAG uses `catchup=False`.
-- **Templates that need a logical date.** In Airflow 3 a manual run has no logical date, so templates like `{{ ts_nodash }}` fail. This DAG names its report with the clock time instead (see the test).
-- **Retries that are not safe.** A retry must not double-load data. Here it is safe because the pipeline resumes from checkpoints and swaps Gold atomically; the retry waits until a killed run's 15-minute writer lease has expired.
+- **Templates that need a logical date.** In Airflow 3 a manual run has no logical date, so templates like `{{ ts_nodash }}` fail. This DAG names its reports with the clock time instead (see the test).
+- **Retries that are not safe.** A retry must not double-load data. Here it is safe because each layer starts over from the snapshot it was given and Gold is swapped atomically; the retry waits until a killed run's 15-minute writer lease has expired.
 - **Heavy code at DAG parse time.** Airflow re-reads DAG files often, so DAG files should only define tasks, not query databases at import.
 - **Two runs writing at once.** Prevented here by `max_active_runs=1` and the writer lease.
 - **dbt and Airflow dependency clashes.** They are installed in separate virtualenvs inside the image (`/opt/airflow/aw-venv`, `/opt/airflow/dbt-venv`).
@@ -196,7 +202,7 @@ The `snapshot_id` groups the outputs of one pipeline execution; it is not a SQL 
 
 Silver is built by dbt (`dbt/models/silver`), in one `dbt build --selector silver`:
 
-1. 16 snapshots (`dbt/snapshots/bronze_history.yml`) record every changed Bronze row in the `history` schema, using the row hash `_record_hash`. A row that stopped being valid keeps its `dbt_valid_to`; rows not valid for more than 90 days are deleted after each successful run.
+1. 16 snapshots (`dbt/snapshots/bronze_history.yml`) record every changed Bronze row in the `history` schema, using the row hash `_record_hash`. A row that stopped being valid keeps its `dbt_valid_to`; rows not valid for more than 90 days are deleted after each successful full or Gold run.
 2. 13 models rebuild the Silver tables in place, one row per key (the latest load wins), followed by tests (keys, nulls, blank names, relationships).
 
 Bronze has 16 targets, but Silver publishes 13 tables: it is an analytical layer, not a one-to-one copy of Bronze. Three Bronze tables are only lookups: `bronze.person` adds names to individual customers and salespeople, and `bronze.product_subcategory` and `bronze.product_category` add the category columns to `product_clean`.
@@ -388,11 +394,11 @@ python -m src.app.cli --stage gold --source-snapshot-id <snapshot_id>
 **Parameter descriptions:**
 
 - `--recovery-snapshot <file.json>`: Use this to rerun Silver without re-extracting Bronze. Pass the JSON report from the previous Bronze run; the pipeline reads its `snapshot_id` to determine which Bronze data to use.
-- `--recovery-snapshot-id <id>` + `--lease-owner-id <owner>`: snapshot recovery. Every run report contains `lease_owner_id`; the Bronze snapshot manifest (`bronze.pipeline_snapshot_manifest.lease_owner_id`) stores the same value. A recovery run renews that lease while it is still live (an orchestrator holds it; it is not released at the end). If the lease was released or has expired, including an expired lease row left by the crashed run itself, the recovery run takes it over with the same owner id and releases it at the end (it fails with `failed_stage=lock` if another live owner holds it). Recovery without `--lease-owner-id` fails with `failed_stage=configuration`.
+- `--recovery-snapshot-id <id>` + `--lease-owner-id <owner>`: snapshot recovery. Every run report contains `lease_owner_id`; the Bronze snapshot manifest (`bronze.pipeline_snapshot_manifest.lease_owner_id`) stores the same value. A recovery run renews that lease while it is still live (an orchestrator holds it; it is not released at the end). If the lease was released or has expired, including an expired lease row left by the crashed run itself, the recovery run takes it over with the same owner id and releases it at the end (it fails with `failed_stage=lock` if another live owner holds it). Recovery without `--lease-owner-id` fails with `failed_stage=configuration`. Only the newest Bronze snapshot can be recovered, because Bronze is loaded in place.
 - `--source-snapshot-id <id>`: Use this when running Gold independently. Specify the `snapshot_id` of the published Silver data that Gold should read. Gold reads the published Silver metadata (`silver.silver_current_pointer`); if the pointer does not serve that snapshot, Gold returns an audited `FAILED` result instead of crashing.
 - Silver is rebuilt in place in the `silver` schema, in the same dbt run that records Bronze row history in the `history` schema. If a dbt test fails, the pipeline stops before Gold; Silver may then hold the failed data, while Gold keeps serving the last good version.
 - Gold is built in `gold_a` or `gold_b`, whichever is not in use, and the `gold.*` views switch to it once its tests pass. The other schema keeps the previous version until the next build.
-- Every dbt build is recorded in `bronze.dbt_candidate_validation`. History rows that stopped being valid more than 90 days ago are deleted after each successful run. So are run-audit rows older than 90 days, except those needed by the current Silver, the current or previous Gold, the highest Gold version, or the newest ready Bronze snapshot.
+- Every dbt build is recorded in `bronze.dbt_candidate_validation`. History rows that stopped being valid more than 90 days ago are deleted after each successful full or Gold run. So are run-audit rows older than 90 days, except those needed by the current Silver, the current or previous Gold, the highest Gold version, or the newest ready Bronze snapshot.
 
 **Result status meanings:**
 

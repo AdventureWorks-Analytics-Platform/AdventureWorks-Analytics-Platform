@@ -45,15 +45,27 @@ class ConnectionHealthService:
             connector.disconnect()
 
     def check_all(self) -> Dict[str, Any]:
-        results: List[Dict[str, Any]] = [
-            self._check_connector(
-                "sql_server", self.sql_connector_factory(settings=self.settings)
-            ),
-            self._check_connector(
-                "postgres", self.postgres_connector_factory(settings=self.settings)
-            ),
-        ]
+        """Check the source and the warehouse."""
+        return self._report(
+            [
+                self._check_connector(
+                    "sql_server", self.sql_connector_factory(settings=self.settings)
+                ),
+                self._check_postgres(),
+            ]
+        )
 
+    def check_warehouse(self) -> Dict[str, Any]:
+        """Check only PostgreSQL, for stages that do not read the source."""
+        return self._report([self._check_postgres()])
+
+    def _check_postgres(self) -> Dict[str, Any]:
+        return self._check_connector(
+            "postgres", self.postgres_connector_factory(settings=self.settings)
+        )
+
+    @staticmethod
+    def _report(results: List[Dict[str, Any]]) -> Dict[str, Any]:
         overall_status = (
             "ok" if all(item["status"] == "ok" for item in results) else "degraded"
         )

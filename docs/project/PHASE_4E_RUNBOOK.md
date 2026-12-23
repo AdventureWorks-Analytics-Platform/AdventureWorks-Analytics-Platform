@@ -33,6 +33,8 @@ Do not delete the currently published Bronze, Silver, or Gold pointer when recov
 
 ### Snapshot recovery and the writer lease
 
+Only the newest Bronze snapshot can be resumed: Silver refuses an older one, because Bronze is loaded in place. In Airflow this is automatic: clear the failed `silver` or `gold` task.
+
 Every report has `lease_owner_id`. To resume a snapshot after a Silver or Gold failure, rerun with `--recovery-snapshot-id <snapshot_id> --lease-owner-id <lease_owner_id>`. The runner first renews that lease; this only succeeds while the lease is still live (an external orchestrator still holds it: it is not released at the end). If the lease was released by the failed run or has expired (also when the crashed run's own expired row is still there), renewal fails, the recovery run takes it over with the same owner id and releases it at the end. While the crashed run's lease is still live (TTL not passed), the recovery run renews it and does not release it: wait for the TTL to pass first, or release the lease after the recovery run. Use `--report-format json` to see `lease_owner_id` in the report. If another live owner holds the lease, the run stops with `failed_stage=lock`; wait for it or for its TTL. Gold publication re-checks lease ownership inside the publish transaction (fencing), so a writer that lost the lease cannot move the Gold pointer.
 
 ### Gold views: roles, grants and lock waits

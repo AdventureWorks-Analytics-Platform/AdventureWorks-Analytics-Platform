@@ -55,7 +55,11 @@ class PostgresSnapshotManifestStore:
                 """
                 SELECT m.status, m.lease_owner_id,
                        t.target_name, t.status, t.run_id, t.load_id,
-                       t.rows_read, t.rows_written, t.rows_rejected, t.published
+                       t.rows_read, t.rows_written, t.rows_rejected, t.published,
+                       EXISTS (
+                           SELECT 1 FROM bronze.pipeline_snapshot_manifest AS newer
+                           WHERE newer.started_at > m.started_at
+                       )
                 FROM bronze.pipeline_snapshot_manifest AS m
                 LEFT JOIN bronze.pipeline_snapshot_target AS t
                   ON t.snapshot_id = m.snapshot_id
@@ -74,6 +78,12 @@ class PostgresSnapshotManifestStore:
             raise SnapshotRecoveryError(
                 f"snapshot {snapshot_id} belongs to a different writer lease owner"
             )
+        if rows[0][10]:
+            # Bronze is loaded in place, so its tables may already hold newer rows.
+            raise SnapshotRecoveryError(
+                f"snapshot {snapshot_id} is not the newest: another Bronze load "
+                "started after it, so run Bronze again"
+            )
 
         targets = {}
         for row in rows:
@@ -88,6 +98,7 @@ class PostgresSnapshotManifestStore:
                 rows_written,
                 rows_rejected,
                 published,
+                _,
             ) = row
             if target_name is None:
                 continue

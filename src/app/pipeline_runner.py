@@ -62,6 +62,7 @@ class PipelineRunner:
 
     def _run_audited(self, *args, **kwargs) -> dict[str, object]:
         started_at = datetime.now(timezone.utc)
+        stage = str(kwargs.get("stage", args[1] if len(args) > 1 else "full"))
         try:
             result = self._run(*args, **kwargs)
         except Exception as exc:
@@ -74,13 +75,14 @@ class PipelineRunner:
                     "failed_stage": "runner",
                     "error_type": type(exc).__name__,
                     "error_message": str(exc),
-                }
+                },
+                stage,
             )
             raise
-        self._record_run(result)
+        self._record_run(result, stage)
         return result
 
-    def _record_run(self, result: dict[str, Any]) -> None:
+    def _record_run(self, result: dict[str, Any], stage: str) -> None:
         """Best effort: an audit write must never change the run's outcome."""
         if self.run_audit is None:
             return
@@ -96,7 +98,12 @@ class PipelineRunner:
             self.run_audit.record_run(
                 RunAudit(
                     run_id=str(result["run_id"]),
-                    pipeline_name="adventureworks",
+                    # Airflow runs one stage per task: say which one this row is.
+                    pipeline_name=(
+                        "adventureworks"
+                        if stage == "full"
+                        else f"adventureworks.{stage}"
+                    ),
                     mode=str(result.get("mode") or "full"),
                     status=IngestionStatus(result["status"]),
                     started_at=datetime.fromisoformat(str(result["started_at"])),
@@ -376,7 +383,11 @@ class PipelineRunner:
                     settings=settings_check,
                 )
         emit_event(logger, logging.INFO, "stage.started", run_id=run_id, stage="health")
-        health = self.health_service.check_all()
+        check_health = self.health_service.check_all
+        if stage in {"silver", "gold"}:
+            # These read only the warehouse, so they can run with SQL Server off.
+            check_health = getattr(self.health_service, "check_warehouse", check_health)
+        health = check_health()
         if health.get("status") != "ok":
             return self._result(
                 run_id,
@@ -483,7 +494,9 @@ class PipelineRunner:
                     settings=settings_check,
                 )
 
-        cleanup = self._clean_old_versions(run_id, lease_guard)
+        cleanup = None
+        if stage in {"full", "gold"}:  # once per pipeline, after its last stage
+            cleanup = self._clean_old_versions(run_id, lease_guard)
         result = self._result(
             run_id,
             mode,

@@ -728,3 +728,83 @@ def test_old_ready_snapshot_can_still_be_resumed_after_cleanup(settings, monkeyp
     assert resumed["status"] == "SUCCESS", resumed
     gold = _run(settings, "gold", source_snapshot_id=run["snapshot_id"])
     assert (gold["status"], gold["gold"]["gold_version"]) == ("SUCCESS", "v002")
+
+
+def _lease_rows(settings):
+    with PostgreSQLConnector(settings=settings) as pg:
+        return pg.fetch_results("SELECT owner_id FROM bronze.pipeline_writer_lease")
+
+
+@needs_dbt
+def test_layers_run_one_by_one_and_a_failed_gold_is_retried_alone(
+    settings, monkeypatch
+):
+    """The way the Airflow DAG runs them: one process and one lease per layer."""
+    monkeypatch.setattr(SalesExtractor, "iter_table_batches", _fake_batches)
+
+    bronze = _run(settings, "bronze")
+    assert bronze["status"] == "SUCCESS", bronze
+    assert _lease_rows(settings) == []  # free while the next task waits
+    snapshot = bronze["snapshot_id"]
+    silver_options = {
+        "recovery_snapshot_id": snapshot,
+        "lease_owner_id": bronze["lease_owner_id"],
+    }
+
+    # From here on, reading SQL Server is an error.
+    monkeypatch.setattr(
+        SalesExtractor, "iter_table_batches", lambda *a, **k: pytest.fail("read source")
+    )
+    silver = _run(settings, "silver", **silver_options)
+    assert silver["status"] == "SUCCESS", silver
+    assert _lease_rows(settings) == []
+
+    with PostgreSQLConnector(settings=settings) as pg:
+        pg.execute_query(
+            "ALTER TABLE silver.sales_order_detail_clean RENAME TO hidden_by_test"
+        )
+    failed = _run(settings, "gold", source_snapshot_id=snapshot)
+    assert (failed["status"], failed["failed_stage"]) == ("FAILED", "gold")
+    assert _lease_rows(settings) == []
+    with PostgreSQLConnector(settings=settings) as pg:
+        pg.execute_query(
+            "ALTER TABLE silver.hidden_by_test RENAME TO sales_order_detail_clean"
+        )
+
+    gold = _run(settings, "gold", source_snapshot_id=snapshot)
+    assert (gold["status"], gold["gold"]["gold_version"]) == ("SUCCESS", "v001"), gold
+    assert gold["cleanup"]["status"] == "SUCCESS"
+    assert bronze["cleanup"] is None and silver["cleanup"] is None
+    with PostgreSQLConnector(settings=settings) as pg:
+        assert pg.fetch_results(
+            "SELECT sum(net_sales), min(source_snapshot_id) FROM gold.fact_sales"
+        ) == [(Decimal("160.0000"), snapshot)]
+        assert validate_silver.validate(pg)["passed"] is True
+        assert validate_sales_kpis.validate(pg)["passed"] is True
+        assert pg.fetch_results(
+            "SELECT pipeline_name, status FROM bronze.pipeline_run_audit "
+            "WHERE pipeline_name LIKE 'adventureworks%%' ORDER BY started_at"
+        ) == [
+            ("adventureworks.bronze", "SUCCESS"),
+            ("adventureworks.silver", "SUCCESS"),
+            ("adventureworks.gold", "FAILED"),
+            ("adventureworks.gold", "SUCCESS"),
+        ]
+
+
+def test_silver_refuses_a_snapshot_when_a_newer_bronze_load_has_started(
+    settings, monkeypatch
+):
+    monkeypatch.setattr(SalesExtractor, "iter_table_batches", _fake_batches)
+    older, newer = _run(settings, "bronze"), _run(settings, "bronze")
+    assert older["status"] == newer["status"] == "SUCCESS"
+
+    refused = _run(
+        settings,
+        "silver",
+        recovery_snapshot_id=older["snapshot_id"],
+        lease_owner_id=older["lease_owner_id"],
+    )
+    assert refused["status"] == "FAILED"
+    assert "is not the newest" in str(refused["bronze_gate"]["failures"])
+    assert _lease_rows(settings) == []

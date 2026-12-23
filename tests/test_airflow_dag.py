@@ -4,10 +4,15 @@ Runs where Airflow is installed (inside the Airflow container); skipped elsewher
 """
 
 import importlib.util
+import json
+import shlex
+import subprocess
+import sys
 import threading
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -35,16 +40,45 @@ def test_dag_loads_with_schedule_and_order():
     assert dag.schedule == "0 9 * * *"
     assert dag.timetable.timezone.name == "Asia/Ho_Chi_Minh"
     assert dag.catchup is False and dag.max_active_runs == 1
-    assert dag.task_dict["run_pipeline"].downstream_task_ids == {
-        "validate_silver",
-        "validate_sales_kpis",
+    order = {task.task_id: task.downstream_task_ids for task in dag.tasks}
+    assert order == {
+        "bronze": {"silver"},
+        "silver": {"gold"},
+        "gold": {"validate_silver", "validate_sales_kpis"},
+        "validate_silver": set(),
+        "validate_sales_kpis": set(),
     }
 
 
-def test_report_name_does_not_need_a_logical_date():
+def test_report_names_do_not_need_a_logical_date():
     # Manual runs in Airflow 3 have no logical date, so templates like ts_nodash fail.
-    command = _load_dag().task_dict["run_pipeline"].bash_command
-    assert "{{" not in command and "$(date" in command
+    for layer in ("bronze", "silver", "gold"):
+        command = _load_dag().task_dict[layer].bash_command
+        assert f"logs/airflow/{layer}_$(date" in command and "ts_nodash" not in command
+
+
+def test_layers_share_the_ids_that_bronze_reports(tmp_path):
+    tasks = _load_dag().task_dict
+    ids = {"snapshot_id": "snap-1", "lease_owner_id": "owner-1"}
+
+    # Run the end of the bronze command on a report, as bash would.
+    report = tmp_path / "bronze report.json"
+    report.write_text(json.dumps({**ids, "status": "SUCCESS"}), encoding="utf-8")
+    script = tasks["bronze"].bash_command.split(" && ")[-1]
+    script = script.replace(_load_module().PYTHON, shlex.quote(sys.executable))
+    printed = subprocess.run(
+        ["bash", "-c", f"report={shlex.quote(str(report))}; {script}"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    assert tasks["bronze"].output_processor(printed) == ids
+
+    ti = SimpleNamespace(xcom_pull=lambda task_ids: {"bronze": ids}[task_ids])
+    silver = tasks["silver"].render_template(tasks["silver"].bash_command, {"ti": ti})
+    assert "--recovery-snapshot-id snap-1 --lease-owner-id owner-1 " in silver
+    gold = tasks["gold"].render_template(tasks["gold"].bash_command, {"ti": ti})
+    assert "--source-snapshot-id snap-1 " in gold
 
 
 def test_every_task_retries_once_and_has_a_time_limit():
