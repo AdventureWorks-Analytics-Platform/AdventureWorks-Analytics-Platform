@@ -28,9 +28,9 @@ flowchart TD
     A2["Khách hàng"] --> B1
     A3["Sản xuất, tồn kho"] --> B1
     A4["Mua hàng<br/>mảng mới"]:::moi --> B1
-    B1["1. Gom về một chỗ<br/>chép nguyên bản gốc"] --> B2["2. Làm sạch<br/>bỏ dòng trùng, chuẩn hóa"]
-    B2 --> B3["3. Xếp thành bảng báo cáo<br/>làm ở bản nháp riêng"]
-    B3 --> C{"4. Kiểm tra<br/>số có khớp không?"}
+    B1["Bước 1: Gom về một chỗ<br/>chép nguyên bản gốc"] --> B2["Bước 2: Làm sạch<br/>bỏ dòng trùng, chuẩn hóa"]
+    B2 --> B3["Bước 3: Xếp thành bảng báo cáo<br/>làm ở bản nháp riêng"]
+    B3 --> C{"Bước 4: Kiểm tra<br/>số có khớp không?"}
     C -->|Không khớp| D["Giữ báo cáo cũ, chạy lại bước bị lỗi<br/>vẫn lỗi thì gửi email"]
     C -->|Khớp| E["Báo cáo Power BI, 5 trang"]
     E --> E1["Bán hàng"]
