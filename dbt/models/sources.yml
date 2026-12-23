@@ -10,6 +10,8 @@ sources:
       - name: sales_territory
       - name: sales_person
       - name: product
+      - name: product_category
+      - name: product_subcategory
       - name: person
       - name: location
       - name: product_inventory

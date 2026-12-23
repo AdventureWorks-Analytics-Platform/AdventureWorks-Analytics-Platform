@@ -2,8 +2,17 @@ version: 2
 
 # Primary and foreign keys are real constraints, added by each model.
 models:
+  - name: dim_product
+    columns:
+      - name: product_category
+        description: "'Uncategorized' when the product has no subcategory; same for product_subcategory."
+        data_tests: [not_null]
+
   - name: fact_sales
     columns:
+      - name: is_online_order
+        description: Sales channel, true for online and false for reseller orders.
+        data_tests: [not_null]
       - name: order_date_id
         data_tests: [not_null]
       - name: customer_id

@@ -27,6 +27,14 @@ snapshots:
     relation: source("bronze", "product")
     config:
       unique_key: '"ProductID"'
+  - name: product_category
+    relation: source("bronze", "product_category")
+    config:
+      unique_key: '"ProductCategoryID"'
+  - name: product_subcategory
+    relation: source("bronze", "product_subcategory")
+    config:
+      unique_key: '"ProductSubcategoryID"'
   - name: person
     relation: source("bronze", "person")
     config:

@@ -66,7 +66,7 @@ CI/CD: GitHub Actions runs tests on every push/PR
 
 ### Domain 1 — Sales Performance
 **Business questions:**
-- How does revenue trend by month/quarter/year, by region, by product line?
+- How does revenue trend by month/quarter/year, by region, by product line, by product category, by channel (online or reseller)?
 - Which products generate the highest sales volume / profitability?
 - Which sales reps perform best?
 - How do order patterns (order size, frequency) change over time?

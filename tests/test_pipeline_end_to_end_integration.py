@@ -59,9 +59,9 @@ ROWS = {
     ],
     "Product": [
         {
-            "ProductID": 1,
-            "Name": "Bike",
-            "ProductNumber": "B1",
+            "ProductID": i,
+            "Name": name,
+            "ProductNumber": f"P{i}",
             "ProductLine": "R ",
             "Class": None,
             "Style": "U ",
@@ -70,7 +70,13 @@ ROWS = {
             "SafetyStockLevel": 2,
             "ReorderPoint": 3,
             "DiscontinuedDate": None,
+            "ProductSubcategoryID": subcategory,
         }
+        for i, name, subcategory in ((1, "Bike", 1), (2, "Tube", None))
+    ],
+    "ProductCategory": [{"ProductCategoryID": 1, "Name": "Bikes"}],
+    "ProductSubcategory": [
+        {"ProductSubcategoryID": 1, "ProductCategoryID": 1, "Name": "Road Bikes"}
     ],
     "Location": [
         {"LocationID": i, "Name": f"Shelf {i}", "CostRate": 1.0, "Availability": 8.0}
@@ -125,7 +131,7 @@ ROWS = {
         {
             "SalesOrderID": i,
             "SalesOrderDetailID": i,
-            "ProductID": 1,
+            "ProductID": 2 if i == 8 else 1,
             "OrderQty": 2,
             "UnitPrice": 10.0,
             "UnitPriceDiscount": 0.0,
@@ -221,8 +227,10 @@ def test_dbt_history_stores_only_real_changes(settings, monkeypatch):
         "customer": (8, 0),
         "location": (2, 0),
         "person": (5, 0),
-        "product": (1, 0),
+        "product": (2, 0),
+        "product_category": (1, 0),
         "product_inventory": (2, 0),
+        "product_subcategory": (1, 0),
         "sales_order_detail": (8, 0),
         "sales_order_header": (8, 0),
         "sales_person": (1, 0),
@@ -262,16 +270,18 @@ def test_dbt_silver_keeps_the_latest_row_and_fails_on_bad_data(settings, monkeyp
     built = _dbt(settings, "build", "--selector", "silver")
     assert built.returncode == 0, built.stdout
     with PostgreSQLConnector(settings=settings) as pg:
-        assert pg.fetch_results("SELECT product_name FROM silver.product_clean") == [
-            ("Bike",)
-        ]
+        assert pg.fetch_results(
+            "SELECT product_name FROM silver.product_clean ORDER BY product_id"
+        ) == [("Bike",), ("Tube",)]
         assert validate_silver.validate(pg)["passed"] is True
         pg.execute_query('DELETE FROM bronze.person WHERE "BusinessEntityID" = 8')
+        pg.execute_query("DELETE FROM bronze.product_subcategory")
 
-    # Customer 8 is a person without a name now: the build must fail.
+    # Customer 8 has no name and product 1 no known category: the build must fail.
     failed = _dbt(settings, "build", "--selector", "silver")
     assert failed.returncode == 1
     assert "not_blank_customer_clean_customer_name" in failed.stdout
+    assert "not_blank_product_clean_product_category" in failed.stdout
 
 
 @needs_dbt
@@ -371,6 +381,15 @@ def test_dbt_pipeline_keeps_a_fixed_number_of_tables(settings, monkeypatch):
             (0, Decimal("0.0000"), None, 0, False),
             (1, Decimal("0.1000"), "Paint", 3, False),
             (2, Decimal("0.2000"), "Paint", 6, True),
+        ]
+        assert pg.fetch_results(
+            "SELECT product_category, product_subcategory, is_online_order, "
+            "sum(net_sales) FROM gold.fact_sales JOIN gold.dim_product "
+            "USING (product_id) GROUP BY 1, 2, 3 ORDER BY 1, 3"
+        ) == [
+            ("Bikes", "Road Bikes", False, Decimal("60.0000")),
+            ("Bikes", "Road Bikes", True, Decimal("80.0000")),
+            ("Uncategorized", "Uncategorized", False, Decimal("20.0000")),
         ]
         segments = pg.fetch_results(
             "SELECT count(*), sum(monetary) FROM gold.customer_rfm"

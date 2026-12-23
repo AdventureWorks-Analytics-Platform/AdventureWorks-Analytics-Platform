@@ -63,6 +63,24 @@ PRODUCTION_TABLE_SPECS = (
         ("ScrapReasonID",),
         "ScrapReasonID",
     ),
+    TableSpec(
+        "Production",
+        "ProductCategory",
+        "bronze",
+        "product_category",
+        "ProductCategoryID",
+        ("ProductCategoryID",),
+        "ProductCategoryID",
+    ),
+    TableSpec(
+        "Production",
+        "ProductSubcategory",
+        "bronze",
+        "product_subcategory",
+        "ProductSubcategoryID",
+        ("ProductSubcategoryID",),
+        "ProductSubcategoryID",
+    ),
 )
 
 

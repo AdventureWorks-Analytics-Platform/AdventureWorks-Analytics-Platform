@@ -459,8 +459,7 @@ Home → Slicer
 
 ```
 Home → Slicer
-  Drag "category" từ dim_product (nếu có)
-  OR Drag "product_name"
+  Drag "product_category" từ dim_product
   Style: Dropdown, Multi-select
   Position: Top-Right
 ```

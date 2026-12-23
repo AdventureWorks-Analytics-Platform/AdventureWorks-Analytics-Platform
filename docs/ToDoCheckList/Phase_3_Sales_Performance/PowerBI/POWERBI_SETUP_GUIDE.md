@@ -317,7 +317,7 @@ Position:    Top-Center
 **Slicer 3: Product Category**
 ```
 Visual Type: Dropdown Slicer
-Field:       dim_product.category (if available)
+Field:       dim_product.product_category
 Type:        Multi-select
 Position:    Top-Right
 ```

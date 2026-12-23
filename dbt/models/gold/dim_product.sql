@@ -6,6 +6,8 @@ select
     product_line,
     class as product_class,
     style as product_style,
+    product_subcategory,
+    product_category,
     list_price::numeric(19, 4) as list_price,
     standard_cost::numeric(19, 4) as standard_cost,
     safety_stock_level,

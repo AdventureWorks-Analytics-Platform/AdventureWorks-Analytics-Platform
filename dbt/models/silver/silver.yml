@@ -93,6 +93,13 @@ models:
       - name: product_number
         data_tests:
           - not_blank
+      - name: product_subcategory
+        data_tests:
+          - not_blank
+      - name: product_category
+        description: "'Uncategorized' when the source product has no subcategory."
+        data_tests:
+          - not_blank
       - name: list_price
         data_tests:
           - not_null

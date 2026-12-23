@@ -16,6 +16,7 @@ select
     detail.product_id::integer as product_id,
     header.territory_id::integer as territory_id,
     header.salesperson_id::integer as salesperson_id,
+    header.is_online_order::boolean as is_online_order,
     detail.order_qty::integer as order_qty,
     detail.unit_price::numeric(19, 4) as unit_price,
     (detail.order_qty * detail.unit_price - detail.line_total)::numeric(19, 4) as discount_amount,
