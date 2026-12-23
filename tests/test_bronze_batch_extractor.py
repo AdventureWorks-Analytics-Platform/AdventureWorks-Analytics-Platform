@@ -67,6 +67,7 @@ def test_iter_table_batches_uses_fetchmany_order_and_bounds(monkeypatch):
     assert batches[0].dataframe["_record_hash"].map(len).eq(64).all()
     assert (
         FakeSQLConnector.last_cursor.query == "SELECT * FROM Sales.Example ORDER BY ID"
+        " OPTION (MAXDOP 1, MAX_GRANT_PERCENT = 1)"
     )
     assert FakeSQLConnector.last_cursor.fetch_sizes == [2, 2, 2]
 

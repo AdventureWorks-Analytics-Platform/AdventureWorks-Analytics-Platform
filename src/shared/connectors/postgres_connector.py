@@ -1,5 +1,6 @@
+from contextlib import contextmanager
 import logging
-from typing import Optional
+from typing import Any, Iterator, Optional
 
 import psycopg2
 
@@ -8,6 +9,29 @@ from src.shared.connectors.base_connector import BaseConnector
 from src.shared.observability.structured_logging import emit_event
 
 logger = logging.getLogger(__name__)
+
+# Idle connections by target while ``reuse_connections`` is active, else None.
+_idle: dict[tuple, list[Any]] | None = None
+
+
+@contextmanager
+def reuse_connections() -> Iterator[None]:
+    """Keep disconnected connections open for the next connect in this block.
+
+    Each connector still has a connection of its own while it is in use, so the
+    lease heartbeat thread never shares a transaction with the loader."""
+    global _idle
+    if _idle is not None:  # already active: the outer block closes them
+        yield
+        return
+    _idle = {}
+    try:
+        yield
+    finally:
+        connections = [conn for group in _idle.values() for conn in group]
+        _idle = None
+        for conn in connections:
+            conn.close()
 
 
 class PostgreSQLConnector(BaseConnector):
@@ -22,7 +46,27 @@ class PostgreSQLConnector(BaseConnector):
         self.username = resolved_settings.postgres_username
         self.password = resolved_settings.postgres_password.get_secret_value()
 
+    def _target(self) -> tuple:
+        return (self.host, self.port, self.database, self.username)
+
+    def _take_idle(self) -> Any | None:
+        """Return a live idle connection with default session settings."""
+        group = _idle.get(self._target(), []) if _idle is not None else []
+        while True:
+            try:
+                connection = group.pop()
+            except IndexError:  # empty, or the heartbeat thread took the last one
+                return None
+            try:
+                connection.reset()  # drops SET values; fails if the server is gone
+                return connection
+            except psycopg2.Error:
+                connection.close()
+
     def connect(self) -> bool:
+        self.connection = self._take_idle()
+        if self.connection is not None:
+            return True
         try:
             self.connection = psycopg2.connect(
                 host=self.host,
@@ -58,6 +102,10 @@ class PostgreSQLConnector(BaseConnector):
             if not getattr(self.connection, "closed", False):
                 try:
                     self.connection.rollback()
+                    if _idle is not None:
+                        _idle.setdefault(self._target(), []).append(self.connection)
+                        self.connection = None
+                        return
                 except Exception:  # pragma: no cover - defensive cleanup
                     emit_event(
                         logger,

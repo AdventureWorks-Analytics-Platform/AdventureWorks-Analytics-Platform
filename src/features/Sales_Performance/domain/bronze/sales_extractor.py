@@ -10,6 +10,37 @@ from src.core.settings import Settings, get_settings
 from src.shared.ingestion.ingestion_models import ExtractionBatch, TableSpec
 
 
+def _record_hashes(df: pd.DataFrame) -> list[str]:
+    """Hash each source row. dbt snapshots compare these values between runs, so
+    a change in the payload format would mark every row as changed."""
+    columns = []
+    for name in df.columns:
+        # pandas turns 5 into 5.0 when another row of the batch is NULL; the
+        # hash must depend on this row only.
+        columns.append(
+            [
+                (
+                    None
+                    if missing
+                    else (
+                        int(value)
+                        if isinstance(value, float) and value.is_integer()
+                        else value
+                    )
+                )
+                for value, missing in zip(df[name].tolist(), df[name].isna())
+            ]
+        )
+    return [
+        hashlib.sha256(
+            json.dumps(dict(zip(df.columns, row)), default=str, sort_keys=True).encode(
+                "utf-8"
+            )
+        ).hexdigest()
+        for row in zip(*columns)
+    ]
+
+
 class SalesExtractor:
     """Extract sales-domain source tables from SQL Server."""
 
@@ -64,7 +95,11 @@ class SalesExtractor:
         if not legacy_query:
             if start_after is not None:
                 query += f" WHERE {ordering_key} > ?"
-            query += f" ORDER BY {ordering_key}"
+            # A small memory request: on a PC short of RAM, SQL Server kept the
+            # default sort waiting over a minute for its memory grant.
+            query += (
+                f" ORDER BY {ordering_key}" " OPTION (MAXDOP 1, MAX_GRANT_PERCENT = 1)"
+            )
 
         with SQLServerConnector(settings=self.settings) as sql_conn:
             cursor = sql_conn.connection.cursor()
@@ -97,26 +132,11 @@ class SalesExtractor:
     def _add_lineage(
         self, df: pd.DataFrame, source_table: str, load_date: datetime
     ) -> None:
+        record_hashes = _record_hashes(df)  # source columns only
         df["_source_system"] = self.source_system
         df["_source_table"] = source_table
         df["_load_date"] = load_date
-
-        def compute_record_hash(row: pd.Series) -> str:
-            payload = row.drop(
-                labels=["_source_system", "_source_table", "_load_date"],
-                errors="ignore",
-            ).to_dict()
-            # pandas turns 5 into 5.0 when another row of the batch is NULL; the
-            # hash must depend on this row only.
-            for key, value in payload.items():
-                if pd.isna(value):
-                    payload[key] = None
-                elif isinstance(value, float) and value.is_integer():
-                    payload[key] = int(value)
-            normalized = json.dumps(payload, default=str, sort_keys=True)
-            return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
-
-        df["_record_hash"] = df.apply(compute_record_hash, axis=1)
+        df["_record_hash"] = record_hashes
 
     @staticmethod
     def _batch_bounds(df: pd.DataFrame, ordering_key: str):

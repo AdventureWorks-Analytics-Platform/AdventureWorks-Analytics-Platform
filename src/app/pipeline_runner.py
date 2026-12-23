@@ -8,6 +8,7 @@ from time import perf_counter
 from typing import Any
 from uuid import uuid4
 
+from src.shared.connectors.postgres_connector import reuse_connections
 from src.shared.ingestion.ingestion_models import IngestionStatus, RunAudit
 from src.shared.observability.structured_logging import emit_event
 from src.shared.ingestion.postgres_writer_lease import (
@@ -56,6 +57,10 @@ class PipelineRunner:
 
     def run(self, *args, **kwargs) -> dict[str, object]:
         """Run the pipeline and leave one row per run in the run audit."""
+        with reuse_connections():
+            return self._run_audited(*args, **kwargs)
+
+    def _run_audited(self, *args, **kwargs) -> dict[str, object]:
         started_at = datetime.now(timezone.utc)
         try:
             result = self._run(*args, **kwargs)
