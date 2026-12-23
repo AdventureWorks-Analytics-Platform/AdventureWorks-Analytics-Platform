@@ -4,6 +4,9 @@ The pipeline keeps its own writer lease, audit and safe Gold swap; Airflow only
 schedules it and keeps the history of runs and logs.
 """
 
+import logging
+import os
+import urllib.request
 from datetime import timedelta
 
 import pendulum
@@ -12,6 +15,30 @@ from airflow.sdk import DAG
 
 PROJECT = "/opt/aw"
 PYTHON = "/opt/airflow/aw-venv/bin/python"
+
+
+def _ping_healthchecks(suffix=""):
+    """Tell Healthchecks.io how the run ended; it emails on /fail or a missing ping."""
+    url = os.environ.get("HEALTHCHECKS_PING_URL", "").strip().rstrip("/")
+    if not url:
+        return
+    for _ in range(2):
+        try:
+            with urllib.request.urlopen(url + suffix, timeout=10):
+                return
+        except Exception as error:
+            # Never log the error itself: its text can contain the secret address.
+            reason = getattr(error, "code", None) or type(error).__name__
+            logging.getLogger(__name__).warning("Healthchecks ping failed: %s", reason)
+
+
+def ping_success(context):
+    _ping_healthchecks()
+
+
+def ping_failure(context):
+    _ping_healthchecks("/fail")
+
 
 with DAG(
     dag_id="adventureworks_daily",
@@ -22,6 +49,9 @@ with DAG(
     # Starts paused: turn it on in the UI once a manual run has passed.
     is_paused_upon_creation=True,
     tags=["adventureworks"],
+    # Called once the run has its final state (after retries), so a ping cannot change it.
+    on_success_callback=ping_success,
+    on_failure_callback=ping_failure,
     # One retry is safe: the pipeline resumes from its checkpoints and only swaps
     # Gold after its tests pass. The timeouts stop a hung run from holding the lease.
     # The delay outlasts the 15-minute writer lease a killed run can leave behind.

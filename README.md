@@ -119,7 +119,7 @@ Common actions:
 - **One task per step.** Here one task runs the whole pipeline. Big DAGs often split extract, each dbt layer, and checks into separate tasks (or use a tool such as Cosmos to turn each dbt model into a task), so one failure can be retried alone.
 - **dbt in CI and environments.** Teams keep `dev`, `staging` and `prod` targets, build only changed models in pull requests (`state:modified+` with `--defer`), and use `dbt source freshness` to catch late data.
 - **Incremental models.** Here every model is rebuilt in full, which is fine for this data size. Large fact tables use `materialized='incremental'` to add only new rows.
-- **Alerts and on-call.** Here failures show only in the UI. Companies add `on_failure_callback` to Slack, email or PagerDuty, and SLAs for late runs.
+- **Alerts and on-call.** Here Healthchecks.io sends one email when a run fails or never happens (see [Email alerts](#email-alerts)). Companies send `on_failure_callback` to Slack or PagerDuty with an on-call rota.
 - **Secrets.** Here they live in `.env`. Companies use Airflow connections backed by a secrets manager (Vault, AWS Secrets Manager).
 
 ### Problems teams often run into
@@ -504,9 +504,19 @@ docker compose -f docker-compose.airflow.yml up -d --build   # UI: http://localh
 
 - DAG `adventureworks_daily` (`airflow/dags/`) runs at 09:00 Asia/Ho_Chi_Minh: `run_pipeline` (`main.py`), then `validate_silver` and `validate_sales_kpis`. It starts paused.
 - The pipeline keeps its own writer lease, audit tables and safe Gold swap; Airflow only schedules it and keeps run history and logs.
-- Each task retries once after 20 minutes (longer than the 15-minute writer lease a killed run leaves behind); `run_pipeline` is stopped after 2 hours and each validator after 15 minutes. There are no failure alerts yet: check the UI.
+- Each task retries once after 20 minutes (longer than the 15-minute writer lease a killed run leaves behind); `run_pipeline` is stopped after 2 hours and each validator after 15 minutes.
 - The containers restart with Docker (`restart: unless-stopped`), so a PC restart does not skip the 09:00 run as long as Docker Desktop starts.
 - The container runs `airflow/start.sh` instead of `airflow standalone`: the scheduler starts only after the API server answers, so a run caught up after a restart does not fail with "Connection refused". Task logs are kept in the `airflow_logs` volume.
 - DAG tests: `docker compose -f docker-compose.airflow.yml exec airflow bash -c "cd /opt/aw && python -m pytest tests/test_airflow_dag.py"` (skipped on the host, which has no Airflow).
 - From the container, SQL Server is reached at `host.docker.internal:1433` with a read-only SQL login (FreeTDS driver) and the warehouse at `adventureworks-warehouse:5432`. Create the login once with `scripts/setup/enable_sql_login.ps1`, which writes it to `.env`.
+
+### Email alerts
+
+[Healthchecks.io](https://healthchecks.io) emails you when the daily run fails, and also when it does not happen at all (PC or Docker off, DAG paused). When a run ends, the DAG calls the check's address: `<address>` after a good run, `<address>/fail` after a final failure (retries used up). If no call arrives in time, Healthchecks.io sends the email by itself.
+
+1. Create a Healthchecks.io account and add a check with schedule type **Cron**, expression `0 9 * * *`, time zone `Asia/Saigon`, grace time **1 hour 30 minutes**. A normal run takes 10-20 minutes; a failed try, the 20-minute wait and a second run still fit. A longer run sends an early "down" email, then an "up" email when it finishes.
+2. Copy the check's ping URL into `.env` in the project folder: `HEALTHCHECKS_PING_URL=<your ping URL>`. Treat it as a secret: anyone who has it can send false signals.
+3. Load it when no run is active: `docker compose -f docker-compose.airflow.yml up -d airflow` (a plain `restart` does not re-read `.env`).
+
+Without the variable the DAG works as before and sends nothing. A failed ping only leaves a warning in the DAG processor log; it never changes the result of the run.
 
