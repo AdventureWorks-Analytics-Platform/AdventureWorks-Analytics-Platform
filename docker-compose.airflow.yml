@@ -25,7 +25,8 @@ services:
     build:
       context: .
       dockerfile: airflow/Dockerfile
-    command: standalone
+    # Like `airflow standalone`, but the scheduler waits for the API server (airflow/start.sh).
+    command: ["bash", "/opt/airflow/start.sh"]
     restart: unless-stopped
     depends_on:
       airflow-db:
@@ -50,12 +51,15 @@ services:
       - "host.docker.internal:host-gateway"
     volumes:
       - .:/opt/aw
+      # Task logs survive a container rebuild.
+      - airflow_logs:/opt/airflow/logs
     ports:
       - "127.0.0.1:8080:8080"
     networks: [airflow, warehouse]
 
 volumes:
   airflow_db:
+  airflow_logs:
 
 networks:
   airflow:

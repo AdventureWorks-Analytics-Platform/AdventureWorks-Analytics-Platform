@@ -1,6 +1,6 @@
 # Phase 3 Sales KPI Validation Report
 
-Generated at: 2026-12-22T13:29:40.487610+00:00
+Generated at: 2026-12-23T05:27:40.863319+00:00
 
 Gold KPIs are compared with an independent baseline calculated from Silver detail joined to Silver header.
 
