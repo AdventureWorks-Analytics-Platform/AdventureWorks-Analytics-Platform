@@ -259,7 +259,7 @@ main.py                          # Application entry point
            │    ├─→ BronzeSnapshotGate      # Validate 13 Bronze tables share snapshot_id
            │    └─→ DbtSilverJob            # dbt: history snapshots + 10 Silver tables + tests
            ├─→ DbtGoldJob                  # dbt: star schema in gold_a/gold_b + tests, then swap
-           └─→ PostgresRunCleanup          # Delete old history rows + leftover Bronze staging
+           └─→ PostgresRunCleanup          # Delete old history and run-audit rows + leftover Bronze staging
 
 src/
 ├── app/                         # Orchestration: pipeline runner, gates, CLI, reporter
@@ -325,7 +325,7 @@ flowchart TD
     P3 --> V[dbt: Gold in gold_a or gold_b, the one not in use + tests]
     V -->|fail| AC[Keep current Gold]
     V -->|pass| AB[One transaction: views, pointer, audit]
-    AB --> CL[Delete history rows invalid for > 90 days]
+    AB --> CL[Delete history rows invalid for > 90 days and run-audit rows > 90 days old]
     CL --> R[PipelineRunner result]
 ```
 
@@ -346,7 +346,7 @@ This is a collection of reusable services injected into every domain job. Each s
 | `dbt_jobs.py` | Runs dbt for Silver and Gold, records every run in `bronze.dbt_candidate_validation`, and stops on any failed model or test. |
 | `postgres_dbt_gold.py` | Picks `gold_a` or `gold_b` for the next build and publishes it only if it is the tested build of this snapshot. |
 | `postgres_gold_publish_service.py` | Moves the `gold.*` views, the current pointer and the publication audit to a new Gold build in one transaction, under the writer lease. |
-| `postgres_run_cleanup.py` | After a successful run: deletes `history` rows invalid for more than 90 days and drops tables left in `bronze_staging` by failed runs. |
+| `postgres_run_cleanup.py` | After a successful run: deletes `history` rows invalid for more than 90 days, deletes run-audit rows (runs, loads, batches, checkpoints, rejected records, dbt results, Gold publications) older than 90 days, and drops tables left in `bronze_staging` by failed runs. |
 | `ingestion_models.py` | Shared dataclass models: `RunAudit`, `TableLoadAudit`, `BatchLoadAudit`, `RejectedRecord`, and `TableSpec`. |
 
 ---
@@ -377,7 +377,7 @@ python -m src.app.cli --stage gold --source-snapshot-id <snapshot_id>
 - `--source-snapshot-id <id>`: Use this when running Gold independently. Specify the `snapshot_id` of the published Silver data that Gold should read. Gold reads the published Silver metadata (`silver.silver_current_pointer`); if the pointer does not serve that snapshot, Gold returns an audited `FAILED` result instead of crashing.
 - Silver is rebuilt in place in the `silver` schema, in the same dbt run that records Bronze row history in the `history` schema. If a dbt test fails, the pipeline stops before Gold; Silver may then hold the failed data, while Gold keeps serving the last good version.
 - Gold is built in `gold_a` or `gold_b`, whichever is not in use, and the `gold.*` views switch to it once its tests pass. The other schema keeps the previous version until the next build.
-- Every dbt build is recorded in `bronze.dbt_candidate_validation`. History rows that stopped being valid more than 90 days ago are deleted after each successful run.
+- Every dbt build is recorded in `bronze.dbt_candidate_validation`. History rows that stopped being valid more than 90 days ago are deleted after each successful run. So are run-audit rows older than 90 days, except those needed by the current Silver, the current or previous Gold, the highest Gold version, or the newest ready Bronze snapshot.
 
 **Result status meanings:**
 

@@ -4,6 +4,7 @@ Only SQL Server is replaced: SalesExtractor yields generated rows.
 """
 
 from datetime import datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -24,6 +25,8 @@ from src.shared.ingestion.postgres_dbt_gold import next_gold_build, publish_gold
 from src.shared.ingestion.postgres_gold_publish_service import (
     PostgresGoldPublicationError,
 )
+from src.shared.ingestion.postgres_ingestion_schema import ensure_ingestion_schema
+from src.shared.ingestion.postgres_run_cleanup import PostgresRunCleanup
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres_integration]
 
@@ -430,3 +433,228 @@ def test_dbt_pipeline_keeps_a_fixed_number_of_tables(settings, monkeypatch):
             "SELECT layer, status, count(*) FROM bronze.dbt_candidate_validation "
             "GROUP BY 1, 2 ORDER BY 1, 2"
         ) == [("gold", "PASSED", 3), ("silver", "FAILED", 1), ("silver", "PASSED", 3)]
+
+
+AUDIT_KEYS = {
+    "bronze.ingestion_checkpoint": "batch_id",
+    "bronze.ingestion_batch_registry": "batch_id",
+    "bronze.rejected_records": "load_id",
+    "bronze.batch_load_audit": "batch_id",
+    "bronze.table_load_audit": "load_id",
+    "bronze.pipeline_run_audit": "run_id",
+    "bronze.dbt_candidate_validation": "invocation_id",
+    "bronze.pipeline_snapshot_target": "snapshot_id",
+    "bronze.pipeline_snapshot_manifest": "snapshot_id",
+    "gold.gold_publication_audit": "source_snapshot_id",
+}
+
+
+def _audit_rows(settings):
+    with PostgreSQLConnector(settings=settings) as pg:
+        return {
+            table: {row[0] for row in pg.fetch_results(f"SELECT {key} FROM {table}")}
+            for table, key in AUDIT_KEYS.items()
+        }
+
+
+def _add_run(pg, name, days, version=None, ready=True):
+    """Store one complete run, named the same in every table."""
+    status = "BRONZE_READY" if ready else "FAILED"
+    at = f"now() - interval '{days} days'"
+    pg.execute_query(
+        f"""
+        INSERT INTO bronze.pipeline_run_audit
+            (run_id, pipeline_name, mode, status, started_at, finished_at)
+        VALUES ('{name}', 'bronze', 'full', 'SUCCESS', {at}, {at});
+        INSERT INTO bronze.pipeline_snapshot_manifest
+            (snapshot_id, pipeline_run_id, mode, status, started_at, finished_at)
+        VALUES ('{name}', '{name}', 'full', '{status}', {at}, {at});
+        INSERT INTO bronze.pipeline_snapshot_target
+            (snapshot_id, target_name, status, run_id, load_id)
+        VALUES ('{name}', 'bronze.customer', 'SUCCESS', '{name}', '{name}');
+        INSERT INTO bronze.table_load_audit
+            (load_id, run_id, stage, source_table, target_table, status,
+             started_at, finished_at)
+        VALUES ('{name}', '{name}', 'bronze', 's', 't', 'SUCCESS', {at}, {at});
+        INSERT INTO bronze.batch_load_audit
+            (batch_id, load_id, batch_number, status, committed_at)
+        VALUES ('{name}', '{name}', 1, 'SUCCESS', {at});
+        INSERT INTO bronze.ingestion_checkpoint VALUES ('{name}', '1', {at});
+        INSERT INTO bronze.ingestion_batch_registry
+        VALUES ('{name}', 'hash', '1', {at});
+        INSERT INTO bronze.rejected_records
+            (run_id, load_id, batch_id, source_table, reason, rejected_at)
+        VALUES ('{name}', '{name}', '{name}', 's', 'bad', {at});
+        INSERT INTO bronze.dbt_candidate_validation
+        VALUES ('{name}', 'silver', '{name}', 'silver', 'PASSED', 1, 1, 1, 1, 0,
+                NULL, 'sha', {at});
+        """
+    )
+    if version:
+        pg.execute_query(
+            "INSERT INTO gold.gold_publication_audit (gold_run_id, gold_version, "
+            "candidate_schema, source_snapshot_id, status, published, "
+            "validation_passed, constraints_verified, kpi_passed, published_at) "
+            "VALUES (%s, %s, 'gold_a', %s, 'PUBLISHED', true, true, true, true, "
+            "now() - %s * interval '1 day')",
+            (name, version, name, days),
+        )
+
+
+@pytest.fixture
+def aged_audit(settings):
+    """Run history of every kind, in a database with init-db.sql's foreign keys."""
+    init = Path(__file__).parents[1] / "scripts/warehouse/postgres/init/init-db.sql"
+    with PostgreSQLConnector(settings=settings) as pg:
+        pg.execute_query(init.read_text("utf-8"))
+    ensure_ingestion_schema(settings)
+    next_gold_build(settings)  # creates the Gold pointer and audit tables
+    with PostgreSQLConnector(settings=settings) as pg:
+        _add_run(pg, "expired", 200, "v001")
+        _add_run(pg, "highest_version", 190, "v009")
+        _add_run(pg, "previous_gold", 180, "v002")
+        _add_run(pg, "current_gold", 170, "v003")
+        _add_run(pg, "newest_gold", 160, "v004")
+        _add_run(pg, "silver", 150)
+        _add_run(pg, "newest_ready", 140)
+        _add_run(pg, "resumed", 130, ready=False)
+        _add_run(pg, "crashed", 120, ready=False)
+        _add_run(pg, "recent", 80, ready=False)
+        pg.execute_query(
+            "INSERT INTO gold.gold_current_pointer VALUES (1, 'v003', 'gold_a', "
+            "'current_gold', 'run', 'v002', now() - interval '170 days');"
+            "CREATE TABLE silver.silver_current_pointer (pointer_id smallint, "
+            "candidate_schema text, source_snapshot_id text, published_at timestamptz);"
+            "INSERT INTO silver.silver_current_pointer VALUES "
+            "(1, 'silver', 'silver', now() - interval '150 days');"
+            # The resumed load committed a batch recently.
+            "UPDATE bronze.batch_load_audit SET committed_at = now() "
+            "WHERE batch_id = 'resumed';"
+            # Crashed between the data commit and its batch audit.
+            "INSERT INTO bronze.ingestion_checkpoint VALUES "
+            "('old_orphan', '1', now() - interval '100 days'), "
+            "('new_orphan', '1', now())"
+        )
+    return settings
+
+
+def test_cleanup_deletes_only_unneeded_old_audit_rows(aged_audit):
+    report = PostgresRunCleanup(aged_audit).run()
+
+    kept_gold = {"highest_version", "previous_gold", "current_gold", "newest_gold"}
+    kept = {*kept_gold, "silver", "newest_ready", "recent"}
+    assert _audit_rows(aged_audit) == {
+        "bronze.ingestion_checkpoint": {*kept, "resumed", "new_orphan"},
+        "bronze.ingestion_batch_registry": {*kept, "resumed"},
+        "bronze.rejected_records": {*kept, "resumed"},
+        "bronze.batch_load_audit": {*kept, "resumed"},
+        "bronze.table_load_audit": {*kept, "resumed"},
+        "bronze.pipeline_run_audit": {*kept, "resumed"},
+        "bronze.dbt_candidate_validation": kept,
+        "bronze.pipeline_snapshot_target": kept,
+        "bronze.pipeline_snapshot_manifest": kept,
+        "gold.gold_publication_audit": kept_gold,
+    }
+    assert report["audit_rows_deleted"] == {
+        "bronze.ingestion_checkpoint": 3,  # expired, crashed, old_orphan
+        "bronze.ingestion_batch_registry": 2,
+        "bronze.rejected_records": 2,
+        "bronze.batch_load_audit": 2,
+        "bronze.table_load_audit": 2,
+        "bronze.pipeline_run_audit": 2,
+        "bronze.dbt_candidate_validation": 3,  # and resumed
+        "bronze.pipeline_snapshot_target": 3,
+        "bronze.pipeline_snapshot_manifest": 3,
+        "gold.gold_publication_audit": 1,
+    }
+    # v009 is neither the newest row nor in use, but it sets the next number.
+    assert next_gold_build(aged_audit)["gold_version"] == "v010"
+
+    after = _audit_rows(aged_audit)
+    assert PostgresRunCleanup(aged_audit).run()["audit_rows_deleted"] == {}
+    assert _audit_rows(aged_audit) == after
+
+
+def test_cleanup_ages_batches_that_have_no_load(settings):
+    ensure_ingestion_schema(settings)  # without init-db.sql: no foreign keys
+    next_gold_build(settings)
+    with PostgreSQLConnector(settings=settings) as pg:
+        pg.execute_query(
+            "CREATE TABLE silver.silver_current_pointer (source_snapshot_id text)"
+        )
+        for name, days in (("old", 100), ("new", 80)):
+            _add_run(pg, name, days)
+        pg.execute_query("DELETE FROM bronze.table_load_audit")
+
+    PostgresRunCleanup(settings).run()
+
+    rows = _audit_rows(settings)
+    for table in ("batch_load_audit", "ingestion_checkpoint", "rejected_records"):
+        assert rows[f"bronze.{table}"] == {"new"}
+
+
+def test_failed_cleanup_deletes_nothing(aged_audit):
+    with PostgreSQLConnector(settings=aged_audit) as pg:
+        pg.execute_query(
+            "CREATE TABLE bronze_staging.leftover (id int);"
+            "CREATE TABLE blocker (id bigint REFERENCES gold.gold_publication_audit);"
+            "INSERT INTO blocker SELECT audit_id FROM gold.gold_publication_audit "
+            "WHERE gold_version = 'v001'"
+        )
+    before = _audit_rows(aged_audit)
+
+    # Gold's audit is the last table deleted, after all the others.
+    with pytest.raises(psycopg2.errors.ForeignKeyViolation):
+        PostgresRunCleanup(aged_audit).run()
+
+    assert _audit_rows(aged_audit) == before
+    with PostgreSQLConnector(settings=aged_audit) as pg:
+        assert _tables(pg, "bronze_staging") == ["leftover"]
+
+
+def _age_everything(settings):
+    with PostgreSQLConnector(settings=settings) as pg:
+        for schema, table, column in pg.fetch_results(
+            "SELECT table_schema, table_name, column_name "
+            "FROM information_schema.columns WHERE data_type LIKE 'timestamp%%' "
+            "AND (table_schema || '.' || table_name = ANY(%s) "
+            "OR table_name LIKE '%%_current_pointer')",
+            (list(AUDIT_KEYS),),
+        ):
+            pg.execute_query(
+                f"UPDATE {schema}.{table} "
+                f"SET {column} = {column} - interval '100 days'"
+            )
+
+
+@needs_dbt
+def test_pipeline_deletes_old_audit_rows_and_continues(settings, monkeypatch):
+    monkeypatch.setattr(SalesExtractor, "iter_table_batches", _fake_batches)
+    first, second = _run(settings), _run(settings)
+    _age_everything(settings)
+
+    third = _run(settings)
+    assert (third["status"], third["gold"]["gold_version"]) == ("SUCCESS", "v003")
+    assert third["cleanup"]["status"] == "SUCCESS", third["cleanup"]
+    # The second run is the previous Gold, so only the first one goes.
+    assert third["cleanup"]["audit_rows_deleted"]["gold.gold_publication_audit"] == 1
+    snapshots = _audit_rows(settings)["bronze.pipeline_snapshot_manifest"]
+    assert first["snapshot_id"] not in snapshots
+    assert snapshots == {second["snapshot_id"], third["snapshot_id"]}
+
+
+@needs_dbt
+def test_old_ready_snapshot_can_still_be_resumed_after_cleanup(settings, monkeypatch):
+    monkeypatch.setattr(SalesExtractor, "iter_table_batches", _fake_batches)
+    run = _run(settings)
+    _age_everything(settings)
+    PostgresRunCleanup(settings).run()
+
+    options = {
+        "recovery_snapshot_id": run["snapshot_id"],
+        "lease_owner_id": run["lease_owner_id"],
+    }
+    resumed = _run(settings, "silver", **options)
+    assert resumed["status"] == "SUCCESS", resumed
+    gold = _run(settings, "gold", source_snapshot_id=run["snapshot_id"])
+    assert (gold["status"], gold["gold"]["gold_version"]) == ("SUCCESS", "v002")
