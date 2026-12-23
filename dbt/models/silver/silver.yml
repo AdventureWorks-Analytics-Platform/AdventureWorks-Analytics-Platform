@@ -142,3 +142,42 @@ models:
               arguments: {to: ref('scrap_reason_clean'), field: scrap_reason_id}
       - name: order_qty
         data_tests: [not_null]
+  - name: vendor_clean
+    columns:
+      - name: vendor_id
+        data_tests: [unique, not_null]
+      - name: vendor_name
+        data_tests: [not_blank]
+  - name: purchase_order_header_clean
+    columns:
+      - name: purchase_order_id
+        data_tests: [unique, not_null]
+      - name: vendor_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('vendor_clean'), field: vendor_id}
+      - name: order_date
+        data_tests: [not_null]
+  - name: purchase_order_detail_clean
+    columns:
+      - name: purchase_order_detail_id
+        data_tests: [unique, not_null]
+      - name: purchase_order_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('purchase_order_header_clean'), field: purchase_order_id}
+      - name: product_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('product_clean'), field: product_id}
+      - name: order_qty
+        data_tests: [not_null]
+      - name: received_qty
+        data_tests: [not_null]
+      - name: rejected_qty
+        data_tests: [not_null]
+      - name: line_total
+        data_tests: [not_null]

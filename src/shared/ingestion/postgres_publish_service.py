@@ -129,6 +129,9 @@ class PostgresSilverPublishService(PostgresPublishService):
             "product_inventory_clean",
             "work_order_clean",
             "scrap_reason_clean",
+            "purchase_order_header_clean",
+            "purchase_order_detail_clean",
+            "vendor_clean",
         }
     )
 
