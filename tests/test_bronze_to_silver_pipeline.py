@@ -1,5 +1,6 @@
 import pytest
 
+from src.app.app import App
 from src.app.bronze_snapshot_gate import BronzeSnapshotGate, REQUIRED_BRONZE_TARGETS
 from src.app.bronze_to_silver_pipeline import BronzeToSilverPipeline
 from src.core.settings import Settings
@@ -308,6 +309,18 @@ def test_default_pipeline_includes_person_bronze_dependency():
     pipeline = BronzeToSilverPipeline()
 
     assert any(isinstance(job, PersonBronzeJob) for job in pipeline.bronze_jobs)
+
+
+@pytest.mark.parametrize(
+    "build", [BronzeToSilverPipeline, lambda: App().bronze_to_silver_pipeline]
+)
+def test_every_required_target_has_a_bronze_job(build):
+    owned = {
+        spec.target_name
+        for job in build().bronze_jobs
+        for spec in getattr(job, "_job", job).table_specs  # Sales is wrapped
+    }
+    assert owned == set(REQUIRED_BRONZE_TARGETS)
 
 
 def _settings(**overrides):

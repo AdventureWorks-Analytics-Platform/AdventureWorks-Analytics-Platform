@@ -10,6 +10,7 @@ from src.app.bronze_snapshot_gate import BronzeSnapshotGate
 from src.core.settings import Settings, get_settings
 from src.features.Person.jobs.person_bronze_job import PersonBronzeJob
 from src.features.Production.jobs.production_bronze_job import ProductionBronzeJob
+from src.features.Purchasing.jobs.purchasing_bronze_job import PurchasingBronzeJob
 from src.features.Sales_Performance.jobs.sales_bronze_ingestion_job import (
     SalesBronzeIngestionJob,
 )
@@ -38,6 +39,7 @@ class BronzeToSilverPipeline:
             SalesBronzeIngestionJob(self.settings),
             PersonBronzeJob(self.settings),
             ProductionBronzeJob(self.settings),
+            PurchasingBronzeJob(self.settings),
         )
         self.silver_job = silver_job or DbtSilverJob(self.settings)
         self.snapshot_gate = snapshot_gate or BronzeSnapshotGate()

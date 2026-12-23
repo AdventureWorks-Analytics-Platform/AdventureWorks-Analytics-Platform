@@ -55,3 +55,15 @@ snapshots:
     relation: source("bronze", "scrap_reason")
     config:
       unique_key: '"ScrapReasonID"'
+  - name: purchase_order_header
+    relation: source("bronze", "purchase_order_header")
+    config:
+      unique_key: '"PurchaseOrderID"'
+  - name: purchase_order_detail
+    relation: source("bronze", "purchase_order_detail")
+    config:
+      unique_key: '"PurchaseOrderDetailID"'
+  - name: vendor
+    relation: source("bronze", "vendor")
+    config:
+      unique_key: '"BusinessEntityID"'

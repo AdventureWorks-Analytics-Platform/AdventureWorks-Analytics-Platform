@@ -17,3 +17,6 @@ sources:
       - name: product_inventory
       - name: work_order
       - name: scrap_reason
+      - name: purchase_order_header
+      - name: purchase_order_detail
+      - name: vendor

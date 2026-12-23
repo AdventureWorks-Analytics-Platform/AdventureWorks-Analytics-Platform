@@ -4,6 +4,7 @@ from src.features.Sales_Performance.jobs.sales_bronze_ingestion_job import (
 )
 from src.features.Person.jobs.person_bronze_job import PersonBronzeJob
 from src.features.Production.jobs.production_bronze_job import ProductionBronzeJob
+from src.features.Purchasing.jobs.purchasing_bronze_job import PurchasingBronzeJob
 from src.app.bronze_to_silver_pipeline import BronzeToSilverPipeline
 from src.app.pipeline_runner import PipelineRunner
 from src.shared.ingestion.dbt_jobs import DbtGoldJob, DbtSilverJob
@@ -32,6 +33,7 @@ class App:
                 self.bronze_job,
                 PersonBronzeJob(self.settings),
                 ProductionBronzeJob(self.settings),
+                PurchasingBronzeJob(self.settings),
             ),
             silver_job=DbtSilverJob(self.settings),
             settings=self.settings,

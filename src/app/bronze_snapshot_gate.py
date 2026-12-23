@@ -17,6 +17,9 @@ REQUIRED_BRONZE_TARGETS = (
     "bronze.scrap_reason",
     "bronze.product_category",
     "bronze.product_subcategory",
+    "bronze.purchase_order_header",
+    "bronze.purchase_order_detail",
+    "bronze.vendor",
 )
 
 
