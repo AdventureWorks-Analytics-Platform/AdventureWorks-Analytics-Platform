@@ -151,7 +151,7 @@ Dashboard      — Sales Performance reporting (Power BI)
 |---|---|---|
 | Bronze | Raw landing with audit and lineage | Source data, per-run staging, rejected records, retry-safe publication |
 | Silver | Cleaning and standardization (dbt) | 13 clean analytical tables, Bronze row history in `history` |
-| Gold | Analytical model (dbt) | 7 dimensions, 4 facts, `customer_rfm`, tested, current + 1 previous version |
+| Gold | Analytical model (dbt) | 7 dimensions, 4 facts, `customer_rfm`, `customer_cohort`, tested, current + 1 previous version |
 | Dashboard | Consumption / reporting | Sales Performance reporting from analytical output |
 
 ---
@@ -233,6 +233,7 @@ gold.dim_territory
 gold.dim_salesperson
 gold.fact_sales          (grain: sales_order_detail_id)
 gold.customer_rfm        (grain: customer; RFM scores 1-5, segment, historical CLV)
+gold.customer_cohort     (grain: customer type + first-order month + months since; active customers, revenue)
 gold.dim_location
 gold.fact_inventory      (grain: product + location, as of the run; stock-out / reorder / overstock flags)
 gold.fact_production     (grain: work order; scrap rate, production days, late)
@@ -243,6 +244,8 @@ gold.fact_purchasing     (grain: purchase order line; ordered, received, rejecte
 **Sales by category and by channel.** `dim_product` has `product_category` and `product_subcategory`; a product with no subcategory in the source is labelled `Uncategorized`, so its sales stay in the totals. `fact_sales.is_online_order` is the channel: true for online, false for reseller orders. The dbt test `category_and_channel_sales_match_total` fails unless both breakdowns add up to exactly the total revenue.
 
 **Purchasing.** Compare vendors by rejection rate, `sum(rejected_qty) / sum(received_qty)`. There is no on-time measure: the source has no received date, and the ship date is on or before the due date on 99.9% of the lines. `line_total` excludes tax and freight, which belong to the whole order and stay in `silver.purchase_order_header_clean`. `dim_date` covers the sales order dates and the purchase order, ship and due dates (2011-04-16 to 2014-10-22), so it has months without sales.
+
+**New and returning customers.** `customer_cohort` groups customers by the month of their first order. New customers of a month are `active_customers` where `months_since_first = 0`; returning customers are the rest of that `activity_month`. Retention is `sum(active_customers) / sum(cohort_size)` for one `months_since_first`. Stores and individuals are separate because they buy at a different pace.
 
 Gold is built by dbt (`dbt/models/gold`) and tested before anyone sees it: primary and foreign keys, not-null and unique columns, and a test that revenue, quantity and order counts match Silver exactly.
 

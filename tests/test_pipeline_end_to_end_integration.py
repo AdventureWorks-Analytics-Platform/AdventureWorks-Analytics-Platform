@@ -460,6 +460,14 @@ def test_dbt_pipeline_keeps_a_fixed_number_of_tables(settings, monkeypatch):
             "SELECT count(*), sum(monetary) FROM gold.customer_rfm"
         )
         assert segments == [(4, Decimal("160.0000"))]
+        # Customers 5 and 6 are stores; everyone orders twice in January.
+        assert pg.fetch_results(
+            "SELECT customer_type, months_since_first, cohort_size, "
+            "active_customers, revenue FROM gold.customer_cohort ORDER BY 1, 2"
+        ) == [
+            ("INDIVIDUAL", 0, 2, 2, Decimal("80.0000")),
+            ("STORE", 0, 2, 2, Decimal("80.0000")),
+        ]
         for days in (100, 10):
             pg.execute_query(
                 "INSERT INTO history.customer SELECT * FROM history.customer "

@@ -36,6 +36,7 @@ class PostgresGoldPublishService:
             "dim_salesperson",
             "fact_sales",
             "customer_rfm",
+            "customer_cohort",
             "dim_location",
             "fact_inventory",
             "fact_production",

@@ -89,7 +89,7 @@ CI/CD: GitHub Actions runs tests on every push/PR
 
 **Related source tables:** `Sales.Customer`, `Person.Person`, `SalesOrderHeader`
 
-**Expected Gold output:** `fact_customer_orders`, `dim_customer` (extended with RFM segment), plus an aggregate table `gold.customer_rfm_summary`
+**Expected Gold output:** `fact_customer_orders`, `dim_customer` (extended with RFM segment), plus `gold.customer_rfm` and `gold.customer_cohort`
 
 ---
 

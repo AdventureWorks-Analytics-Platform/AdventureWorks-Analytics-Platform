@@ -40,6 +40,22 @@ models:
       - name: monetary
         data_tests: [not_null]
 
+  - name: customer_cohort
+    description: >-
+      One row per customer type, month of first order and month since then. Retention is
+      sum(active_customers) / sum(cohort_size); do not add up either column across months.
+    columns:
+      - name: customer_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [INDIVIDUAL, STORE]
+      - name: months_since_first
+        description: 0 is the month of the first order, so its active_customers are the new customers.
+      - name: active_customers
+        description: Customers with at least one order in activity_month, 0 when nobody bought.
+        data_tests: [not_null]
+
   - name: fact_inventory
     description: Stock per product and location as of the run, with value and stock-out / reorder / overstock flags.
     columns:
@@ -72,3 +88,33 @@ models:
       - name: line_total
         description: Order quantity x unit price, without the order's tax and freight.
         data_tests: [not_null]
+
+unit_tests:
+  - name: customer_cohort_follows_customers_by_month
+    description: >-
+      Customer 1 skips February, 2 orders twice in January, 3 is a store that buys once,
+      4 joins in March, the last month.
+    model: customer_cohort
+    given:
+      - input: ref('dim_customer')
+        rows:
+          - {customer_id: 1, customer_type: INDIVIDUAL}
+          - {customer_id: 2, customer_type: INDIVIDUAL}
+          - {customer_id: 3, customer_type: STORE}
+          - {customer_id: 4, customer_type: INDIVIDUAL}
+      - input: ref('fact_sales')
+        rows:
+          - {customer_id: 1, order_date_id: 20120131, net_sales: 10}
+          - {customer_id: 1, order_date_id: 20120301, net_sales: 5}
+          - {customer_id: 2, order_date_id: 20120102, net_sales: 20}
+          - {customer_id: 2, order_date_id: 20120120, net_sales: 30}
+          - {customer_id: 3, order_date_id: 20120215, net_sales: 100}
+          - {customer_id: 4, order_date_id: 20120310, net_sales: 7}
+    expect:
+      rows:
+        - {customer_type: INDIVIDUAL, cohort_month: 2012-01-01, months_since_first: 0, activity_month: 2012-01-01, cohort_size: 2, active_customers: 2, revenue: 60}
+        - {customer_type: INDIVIDUAL, cohort_month: 2012-01-01, months_since_first: 1, activity_month: 2012-02-01, cohort_size: 2, active_customers: 0, revenue: 0}
+        - {customer_type: INDIVIDUAL, cohort_month: 2012-01-01, months_since_first: 2, activity_month: 2012-03-01, cohort_size: 2, active_customers: 1, revenue: 5}
+        - {customer_type: INDIVIDUAL, cohort_month: 2012-03-01, months_since_first: 0, activity_month: 2012-03-01, cohort_size: 1, active_customers: 1, revenue: 7}
+        - {customer_type: STORE, cohort_month: 2012-02-01, months_since_first: 0, activity_month: 2012-02-01, cohort_size: 1, active_customers: 1, revenue: 100}
+        - {customer_type: STORE, cohort_month: 2012-02-01, months_since_first: 1, activity_month: 2012-03-01, cohort_size: 1, active_customers: 0, revenue: 0}
