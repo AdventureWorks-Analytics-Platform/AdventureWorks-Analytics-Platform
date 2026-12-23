@@ -140,7 +140,7 @@ Source (SQL Server — AdventureWorks2012)
     ↓  Extract
 Bronze Layer   — raw data + audit / lineage / staging / quarantine
     ↓  dbt: record history, clean, test
-Silver Layer   — 10 standardized tables with snapshot identity
+Silver Layer   — 13 standardized tables with snapshot identity
     ↓  dbt: model, test, swap
 Gold Layer     — star schemas for sales, inventory and production + customer RFM mart
     ↓
@@ -150,8 +150,8 @@ Dashboard      — Sales Performance reporting (Power BI)
 | Layer | Role | Outcome |
 |---|---|---|
 | Bronze | Raw landing with audit and lineage | Source data, per-run staging, rejected records, retry-safe publication |
-| Silver | Cleaning and standardization (dbt) | 10 clean analytical tables, Bronze row history in `history` |
-| Gold | Analytical model (dbt) | 6 dimensions, 3 facts, `customer_rfm`, tested, current + 1 previous version |
+| Silver | Cleaning and standardization (dbt) | 13 clean analytical tables, Bronze row history in `history` |
+| Gold | Analytical model (dbt) | 7 dimensions, 4 facts, `customer_rfm`, tested, current + 1 previous version |
 | Dashboard | Consumption / reporting | Sales Performance reporting from analytical output |
 
 ---
@@ -173,34 +173,35 @@ src/core/      — settings
 - `TableSpec` describes the source, target, primary key, required columns, and ordering key.
 - The result model standardizes status, identity, row counts, timing, and errors.
 - Retry, staging, audit, quarantine, and checkpoint capabilities are injectable services.
-- Domain ownership is separated into Sales, Person, and Production.
+- Domain ownership is separated into Sales, Person, Production, and Purchasing.
 
 ### Phase 4B — Bronze: Controlled Landing Zone
 
-Bronze receives raw data from SQL Server AdventureWorks2012 through three domain jobs:
+Bronze receives raw data from SQL Server AdventureWorks2012 through four domain jobs:
 
 | Domain Job | Bronze targets |
 |---|---|
 | `SalesBronzeIngestionJob` | `sales_order_header`, `sales_order_detail`, `customer`, `sales_territory`, `sales_person` |
 | `PersonBronzeJob` | `person` |
 | `ProductionBronzeJob` | `product`, `product_category`, `product_subcategory`, `location`, `product_inventory`, `work_order`, `scrap_reason` |
+| `PurchasingBronzeJob` | `purchase_order_header`, `purchase_order_detail`, `vendor` |
 
 Each table is read in batches using a stable ordering key. Data passes through per-run/load staging, receives lineage metadata, records audit/checkpoint information, quarantines rejected rows, and retries transient failures. Data is published to Bronze only after all staging data passes validation. If a failure occurs, reconciliation and deterministic identity identify what has already been committed without blindly appending duplicates.
 
 ### Phase 4C — Silver: Raw Data → Analytical Source
 
-Before Silver runs, `BronzeSnapshotGate` checks that all 13 required Bronze results exist, completed with an accepted status, were published, include run/load identities, and belong to the pipeline's expected `snapshot_id`. This prevents Silver from starting with a missing or failed Bronze target, or with a result explicitly tagged to a different pipeline snapshot.
+Before Silver runs, `BronzeSnapshotGate` checks that all 16 required Bronze results exist, completed with an accepted status, were published, include run/load identities, and belong to the pipeline's expected `snapshot_id`. This prevents Silver from starting with a missing or failed Bronze target, or with a result explicitly tagged to a different pipeline snapshot.
 
-The `snapshot_id` groups the outputs of one pipeline execution; it is not a SQL Server transaction snapshot. The gate does not freeze the source database or guarantee that all 13 extracts observed the exact same point in time.
+The `snapshot_id` groups the outputs of one pipeline execution; it is not a SQL Server transaction snapshot. The gate does not freeze the source database or guarantee that all 16 extracts observed the exact same point in time.
 
 Silver is built by dbt (`dbt/models/silver`), in one `dbt build --selector silver`:
 
-1. 13 snapshots (`dbt/snapshots/bronze_history.yml`) record every changed Bronze row in the `history` schema, using the row hash `_record_hash`. A row that stopped being valid keeps its `dbt_valid_to`; rows not valid for more than 90 days are deleted after each successful run.
-2. 10 models rebuild the Silver tables in place, one row per key (the latest load wins), followed by tests (keys, nulls, blank names, relationships).
+1. 16 snapshots (`dbt/snapshots/bronze_history.yml`) record every changed Bronze row in the `history` schema, using the row hash `_record_hash`. A row that stopped being valid keeps its `dbt_valid_to`; rows not valid for more than 90 days are deleted after each successful run.
+2. 13 models rebuild the Silver tables in place, one row per key (the latest load wins), followed by tests (keys, nulls, blank names, relationships).
 
-Bronze has 13 targets, but Silver publishes 10 tables: it is an analytical layer, not a one-to-one copy of Bronze. Three Bronze tables are only lookups: `bronze.person` adds names to individual customers and salespeople, and `bronze.product_subcategory` and `bronze.product_category` add the category columns to `product_clean`.
+Bronze has 16 targets, but Silver publishes 13 tables: it is an analytical layer, not a one-to-one copy of Bronze. Three Bronze tables are only lookups: `bronze.person` adds names to individual customers and salespeople, and `bronze.product_subcategory` and `bronze.product_category` add the category columns to `product_clean`.
 
-**Output — 10 clean tables:**
+**Output — 13 clean tables:**
 
 ```text
 silver.sales_order_header_clean
@@ -213,13 +214,16 @@ silver.location_clean
 silver.product_inventory_clean
 silver.work_order_clean
 silver.scrap_reason_clean
+silver.purchase_order_header_clean
+silver.purchase_order_detail_clean
+silver.vendor_clean
 ```
 
 When a test fails the run stops before Gold. Silver is replaced in place, so it may then hold the failed data while Gold keeps serving the last good version. After the tests pass, `silver.silver_current_pointer` records the snapshot Silver holds, and Gold only reads Silver for that snapshot.
 
 ### Phase 4D — Gold: Safe Analytical Layer (Star Schema)
 
-Gold builds a star schema for sales, inventory and production, plus a customer mart:
+Gold builds a star schema for sales, inventory, production and purchasing, plus a customer mart:
 
 ```text
 gold.dim_date
@@ -232,9 +236,13 @@ gold.customer_rfm        (grain: customer; RFM scores 1-5, segment, historical C
 gold.dim_location
 gold.fact_inventory      (grain: product + location, as of the run; stock-out / reorder / overstock flags)
 gold.fact_production     (grain: work order; scrap rate, production days, late)
+gold.dim_vendor
+gold.fact_purchasing     (grain: purchase order line; ordered, received, rejected and stocked quantity, amount)
 ```
 
 **Sales by category and by channel.** `dim_product` has `product_category` and `product_subcategory`; a product with no subcategory in the source is labelled `Uncategorized`, so its sales stay in the totals. `fact_sales.is_online_order` is the channel: true for online, false for reseller orders. The dbt test `category_and_channel_sales_match_total` fails unless both breakdowns add up to exactly the total revenue.
+
+**Purchasing.** Compare vendors by rejection rate, `sum(rejected_qty) / sum(received_qty)`. There is no on-time measure: the source has no received date, and the ship date is on or before the due date on 99.9% of the lines. `line_total` excludes tax and freight, which belong to the whole order and stay in `silver.purchase_order_header_clean`. `dim_date` covers the sales order dates and the purchase order, ship and due dates (2011-04-16 to 2014-10-22), so it has months without sales.
 
 Gold is built by dbt (`dbt/models/gold`) and tested before anyone sees it: primary and foreign keys, not-null and unique columns, and a test that revenue, quantity and order counts match Silver exactly.
 
@@ -256,8 +264,9 @@ main.py                          # Application entry point
            │    ├─→ SalesBronzeIngestionJob # Extract 5 Sales tables
            │    ├─→ PersonBronzeJob         # Extract person
            │    ├─→ ProductionBronzeJob     # Extract 7 Production tables
-           │    ├─→ BronzeSnapshotGate      # Validate 13 Bronze tables share snapshot_id
-           │    └─→ DbtSilverJob            # dbt: history snapshots + 10 Silver tables + tests
+           │    ├─→ PurchasingBronzeJob     # Extract 3 Purchasing tables
+           │    ├─→ BronzeSnapshotGate      # Validate 16 Bronze tables share snapshot_id
+           │    └─→ DbtSilverJob            # dbt: history snapshots + 13 Silver tables + tests
            ├─→ DbtGoldJob                  # dbt: star schema in gold_a/gold_b + tests, then swap
            └─→ PostgresRunCleanup          # Delete old history and run-audit rows + leftover Bronze staging
 
@@ -280,7 +289,8 @@ src/
 │   │   ├── domain/bronze/       # SalesExtractor, BronzeLoader, BronzeValidator
 │   │   └── jobs/                # Sales Bronze jobs
 │   ├── Person/                  # Person Bronze ownership
-│   └── Production/              # Product/Production Bronze ownership
+│   ├── Production/              # Product/Production Bronze ownership
+│   └── Purchasing/              # Purchase order and vendor Bronze ownership
 └── utils/                       # Logger, helpers
 
 scripts/
@@ -312,14 +322,16 @@ flowchart TD
     F --> G1[SalesBronzeIngestionJob]
     F --> G2[PersonBronzeJob]
     F --> G3[ProductionBronzeJob]
-    G1 --> H[Merge 13 Bronze results]
+    F --> G4[PurchasingBronzeJob]
+    G1 --> H[Merge 16 Bronze results]
     G2 --> H
     G3 --> H
+    G4 --> H
     H --> I[Annotate snapshot_id]
     I --> J[BronzeSnapshotGate]
     J -->|fail| X3[FAILED Bronze gate]
     J -->|pass| K[dbt snapshot: Bronze row history]
-    K --> L[dbt: 10 Silver tables in place + tests]
+    K --> L[dbt: 13 Silver tables in place + tests]
     L -->|fail| X4[FAILED Silver, Gold unchanged]
     L -->|pass| P3[Update silver current pointer]
     P3 --> V[dbt: Gold in gold_a or gold_b, the one not in use + tests]

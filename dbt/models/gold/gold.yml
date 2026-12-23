@@ -51,3 +51,24 @@ models:
     columns:
       - name: start_date
         data_tests: [not_null]
+
+  - name: fact_purchasing
+    description: >
+      One row per purchase order line. Compare vendors by rejection rate,
+      sum(rejected_qty) / sum(received_qty). There is no on-time measure: the source has
+      no received date, and the ship date is before the due date on 99.9% of the lines.
+    columns:
+      - name: order_date_id
+        data_tests: [not_null]
+      - name: due_date_id
+        data_tests: [not_null]
+      - name: vendor_id
+        data_tests: [not_null]
+      - name: product_id
+        data_tests: [not_null]
+      - name: order_status
+        description: Orders with status Rejected have nearly all their units rejected.
+        data_tests: [not_null]
+      - name: line_total
+        description: Order quantity x unit price, without the order's tax and freight.
+        data_tests: [not_null]

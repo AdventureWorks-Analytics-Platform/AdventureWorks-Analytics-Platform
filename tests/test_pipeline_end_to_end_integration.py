@@ -112,6 +112,54 @@ ROWS = {
         }
         for i in (0, 1, 2)
     ],
+    "Vendor": [
+        {
+            "BusinessEntityID": i,
+            "AccountNumber": f"V{i}",
+            "Name": f"Vendor {i}",
+            "CreditRating": 1,
+            "PreferredVendorStatus": True,
+            "ActiveFlag": i == 1,
+        }
+        for i in (1, 2)
+    ],
+    # Ordered before the first sale and due after the last one: dim_date must reach both.
+    "PurchaseOrderHeader": [
+        {
+            "PurchaseOrderID": i,
+            "VendorID": i,
+            "Status": status,
+            "OrderDate": ordered,
+            "ShipDate": ordered + timedelta(days=9),
+            "SubTotal": Decimal(subtotal),
+            "TaxAmt": Decimal("1.6000"),
+            "Freight": Decimal("0.5000"),
+            "TotalDue": Decimal(subtotal) + Decimal("2.1000"),
+        }
+        for i, status, ordered, subtotal in (
+            (1, 4, datetime(2011, 4, 16), "50.0000"),
+            (2, 3, datetime(2012, 3, 1), "10.0000"),
+        )
+    ],
+    "PurchaseOrderDetail": [
+        {
+            "PurchaseOrderID": order,
+            "PurchaseOrderDetailID": i,
+            "DueDate": due,
+            "OrderQty": quantity,
+            "ProductID": 1,
+            "UnitPrice": Decimal("5.0000"),
+            "LineTotal": Decimal(5 * quantity).quantize(Decimal("0.0001")),
+            "ReceivedQty": Decimal(f"{quantity}.00"),
+            "RejectedQty": Decimal(f"{rejected}.00"),
+            "StockedQty": Decimal(f"{quantity - rejected}.00"),
+        }
+        for i, order, due, quantity, rejected in (
+            (1, 1, datetime(2011, 4, 30), 4, 0),
+            (2, 1, datetime(2011, 4, 30), 6, 1),
+            (3, 2, datetime(2012, 3, 15), 2, 2),
+        )
+    ],
     "SalesOrderHeader": [
         {
             "SalesOrderID": i,
@@ -234,11 +282,14 @@ def test_dbt_history_stores_only_real_changes(settings, monkeypatch):
         "product_category": (1, 0),
         "product_inventory": (2, 0),
         "product_subcategory": (1, 0),
+        "purchase_order_detail": (3, 0),
+        "purchase_order_header": (2, 0),
         "sales_order_detail": (8, 0),
         "sales_order_header": (8, 0),
         "sales_person": (1, 0),
         "sales_territory": (1, 0),
         "scrap_reason": (1, 0),
+        "vendor": (2, 0),
         "work_order": (3, 0),
     }
 
@@ -394,6 +445,17 @@ def test_dbt_pipeline_keeps_a_fixed_number_of_tables(settings, monkeypatch):
             ("Bikes", "Road Bikes", True, Decimal("80.0000")),
             ("Uncategorized", "Uncategorized", False, Decimal("20.0000")),
         ]
+        assert pg.fetch_results(
+            "SELECT vendor_name, order_status, sum(line_total), "
+            "sum(rejected_qty) / sum(received_qty) FROM gold.fact_purchasing "
+            "JOIN gold.dim_vendor USING (vendor_id) GROUP BY 1, 2 ORDER BY 1"
+        ) == [
+            ("Vendor 1", "Complete", Decimal("50.0000"), Decimal("0.1")),
+            ("Vendor 2", "Rejected", Decimal("10.0000"), Decimal("1")),
+        ]
+        assert pg.fetch_results(
+            "SELECT min(date_id), max(date_id), count(*) FROM gold.dim_date"
+        ) == [(20110416, 20120315, 335)]
         segments = pg.fetch_results(
             "SELECT count(*), sum(monetary) FROM gold.customer_rfm"
         )

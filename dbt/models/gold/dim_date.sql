@@ -1,11 +1,22 @@
 {{ config(post_hook="alter table {{ this }} add primary key (date_id)") }}
--- Every day from the first to the last order, days without orders included.
-with bounds as (
-    select
-        min(order_date) as first_day,
-        max(order_date) as last_day,
-        max(source_snapshot_id) as source_snapshot_id
+-- Every day from the first to the last date that a fact links to, gaps included.
+with fact_dates as (
+    select order_date as linked_date, source_snapshot_id
     from {{ ref("sales_order_header_clean") }}
+    union all
+    select unnest(array[order_date, ship_date]), source_snapshot_id
+    from {{ ref("purchase_order_header_clean") }}
+    union all
+    select due_date, source_snapshot_id
+    from {{ ref("purchase_order_detail_clean") }}
+),
+
+bounds as (
+    select
+        min(linked_date) as first_day,
+        max(linked_date) as last_day,
+        max(source_snapshot_id) as source_snapshot_id
+    from fact_dates
 )
 
 select

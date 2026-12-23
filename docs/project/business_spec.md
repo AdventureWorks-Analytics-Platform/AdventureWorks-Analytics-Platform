@@ -109,13 +109,13 @@ CI/CD: GitHub Actions runs tests on every push/PR
 
 ### Domain 4 — Purchasing / Supplier
 **Business questions:**
-- Which vendors offer the best cost / most reliable on-time delivery?
+- Which vendors offer the best cost / the lowest rejection rate?
 - How does purchase cost trend over time and by vendor?
 - Should the company consolidate purchasing to fewer vendors (dependency risk)?
 
-**Key KPIs:** Total Purchase Cost, Vendor On-Time Delivery %, Average Lead Time, Cost per Vendor
+**Key KPIs:** Total Purchase Cost, Vendor Rejection Rate (rejected / received quantity), Cost per Vendor. On-time delivery is not measurable: the source has no received date
 
-**Related source tables:** `Purchasing.PurchaseOrderHeader`, `PurchaseOrderDetail`, `Vendor`, `ProductVendor`
+**Related source tables:** `Purchasing.PurchaseOrderHeader`, `PurchaseOrderDetail`, `Vendor`
 
 **Expected Gold output:** `fact_purchasing`, `dim_vendor`, `dim_product`, `dim_date`
 

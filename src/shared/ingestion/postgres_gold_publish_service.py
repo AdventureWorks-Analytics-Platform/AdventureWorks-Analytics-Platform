@@ -39,6 +39,8 @@ class PostgresGoldPublishService:
             "dim_location",
             "fact_inventory",
             "fact_production",
+            "dim_vendor",
+            "fact_purchasing",
         }
     )
 
