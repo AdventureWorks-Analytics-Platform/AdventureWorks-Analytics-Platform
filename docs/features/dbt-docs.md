@@ -1,9 +1,9 @@
 # Data catalogue (dbt docs on GitHub Pages)
 
 - Release: R3
-- Status: Working
+- Status: Done
 - Owner-approved scope: 2026-12-23, publish dbt docs at /dbt/ next to the architecture page, with descriptions for models and main columns
-- Commits: see `git log -- docs/features/dbt-docs.md`
+- Commits: 79bdfa5 - descriptions, start page, Pages workflow
 - Last updated: 2026-12-24, by Dev
 
 ## 1. Spec (BA, before code)
@@ -42,14 +42,12 @@
 
 | TC | Criterion | Where | Precondition | Steps | Expected | Actual | Result |
 |---|---|---|---|---|---|---|---|
-| TC01 | C1 | public site | workflow `pages` finished | 1. Open `/dbt/`<br>2. Open `fact_sales` and its graph | start page, columns and graph show, no page error | | Not run |
+| TC01 | C1 | public site | workflow `pages` finished | 1. Open `/dbt/`<br>2. Open `fact_sales` and its graph | start page, columns and graph show, no page error | as expected | Pass |
 | TC02 | C2 | cloud | `dbt parse` | count empty descriptions in `manifest.json` | 0 | 0 | Pass |
 | TC03 | C3 | temporary PostgreSQL | models built on empty Bronze tables | compare `information_schema.columns` with `manifest.json` | no difference, 0 empty descriptions | 308 columns on both sides, 0 empty | Pass |
 | TC04 | C4 | cloud | page built as in `pages.yml` | search it for the profile password, the machine name, the owner's e-mail and drive or home paths | 0 hits | 0 hits | Pass |
 | TC05 | Impact | cloud | page built as in `pages.yml` | compare the site root with `docs/architecture/` | identical | identical | Pass |
 | TC06 | Impact | cloud | | count tests with `dbt ls` before and after | 96 data tests, 1 unit test | 96 and 1, same as before | Pass |
-
-- TC01 is not run yet: the page is not published.
 
 | Bug | Failed TC | What is wrong | Fixed in | Retest |
 |---|---|---|---|---|
@@ -57,10 +55,10 @@
 
 ## 4. Release note (Dev and QC, after release)
 
-- Released: not yet
+- Released: 2026-12-24, commit 79bdfa5, https://adventureworks-analytics-platform.github.io/AdventureWorks-Analytics-Platform/dbt/ (no Gold change)
 - Changed: public data catalogue at `/dbt/`; all models, columns, sources and snapshots described
 - Differs from the spec: none
-- Test result: 5 Pass, 0 Fail, 1 Not run (TC01)
+- Test result: 6 Pass, 0 Fail, 0 Not run
 - Affected: whoever adds a model or column should also describe it in its yml, or the page shows it without a meaning
 - Known limits: no data types or row counts; Gold tables show the schema `gold_a`; Bronze columns are not listed
 - Next: none
