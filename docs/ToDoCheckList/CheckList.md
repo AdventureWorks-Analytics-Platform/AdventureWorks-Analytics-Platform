@@ -74,12 +74,8 @@ This is the project operating standard. It applies across any chat, tool session
 
 **Environment Setup Reminder**
 ```powershell
-# Activate Python environment
-cd "a:\Workspace\DataEngineer"
-. python\.venv\Scripts\Activate.ps1
-
-# Navigate to project
-cd "AdventureWorks Analytics Platform"
+# From the project folder: activate Python environment
+.\.venv\Scripts\Activate.ps1
 
 # Check git status
 git status

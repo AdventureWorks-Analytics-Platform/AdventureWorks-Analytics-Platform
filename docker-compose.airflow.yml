@@ -3,6 +3,8 @@
 #   UI: http://localhost:8080 (local only, no login)
 # Needs the warehouse container running (docker-compose.yml) and a SQL login
 # in .env (scripts/setup/enable_sql_login.ps1).
+name: adventureworksanalyticsplatform
+
 services:
   airflow-db:
     image: postgres:16-alpine

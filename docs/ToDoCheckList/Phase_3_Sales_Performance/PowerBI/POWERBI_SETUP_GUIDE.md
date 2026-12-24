@@ -396,7 +396,7 @@ Destination: Your Power BI Service workspace
 
 ### 6.3 Git Commit
 ```powershell
-cd "a:\Workspace\DataEngineer\AdventureWorks Analytics Platform"
+# Run from the project folder
 git add docs/reports/sales_performance_dashboard.pbix
 git commit -m "Phase 3: Add Power BI dashboard"
 git push origin feature/phase3-sales-performance
