@@ -1,12 +1,12 @@
 # AdventureWorks Analytics Platform
 
-AdventureWorks Analytics Platform is an **end-to-end data platform** built on the **Medallion architecture (Bronze → Silver → Gold)**. It moves data from SQL Server AdventureWorks2012 into a PostgreSQL warehouse, cleans and standardizes it, builds an analytical model, and serves Sales Performance reporting.
+AdventureWorks Analytics Platform is an **end-to-end data platform** built on the **Medallion architecture (Bronze → Silver → Gold)**. It moves data from SQL Server AdventureWorks2012 into a PostgreSQL warehouse, cleans and standardizes it, builds an analytical model, and serves a five-page Power BI report on sales, customers, inventory, production and purchasing.
 
 In addition to the Bronze, Silver, and Gold layers, the system includes a **shared platform layer** used across the pipeline: configuration, connections, identity, retries, auditing, checkpoints, staging, quarantine, validation, and publication. This allows the pipeline to fail safely, rerun in a controlled manner, and preserve the last known-good data snapshot.
 
 > **Core design principle:** Features use shared infrastructure; shared infrastructure does not depend on any specific feature.
 
-**Interactive architecture diagram:** [open it in the browser](https://adventureworks-analytics-platform.github.io/AdventureWorks-Analytics-Platform/) (zoom, click a component to see its code links). Source: `docs/architecture/index.html`.
+**Interactive architecture diagram:** [open it in the browser](https://adventureworks-analytics-platform.github.io/AdventureWorks-Analytics-Platform/) (zoom, click a component to see its code links). Source: `docs/architecture/index.html`. Its counts are written by hand: update them when a table, model or DAG task is added.
 
 **Data catalogue (dbt docs):** [open it in the browser](https://adventureworks-analytics-platform.github.io/AdventureWorks-Analytics-Platform/dbt/) to see what each table and column means and which tables it is built from. Source: the descriptions in `dbt/models/`; rebuilt by `.github/workflows/pages.yml` on each push to `main` that changes `dbt/`.
 
@@ -27,9 +27,11 @@ In addition to the Bronze, Silver, and Gold layers, the system includes a **shar
 | Testing | pytest, pytest-cov |
 | Code quality | Black, Flake8, MyPy, pylint, isort |
 | SQL transformations | dbt Core 1.11.17, dbt-postgres 1.11.0 |
-| Orchestration | Apache Airflow 3 (Docker, daily DAG) |
+| Orchestration | Apache Airflow 3.4.1 (Docker, daily DAG with one task per layer) |
+| Alerts | Healthchecks.io (email when the daily run fails or does not happen) |
 | Infrastructure | Docker Compose (PostgreSQL, Airflow) |
 | Reporting | Power BI |
+| CI and docs | GitHub Actions, GitHub Pages |
 
 ---
 
@@ -75,7 +77,7 @@ dbt runs SQL `select` statements and saves each result as a table. It also runs 
 | Sources | `dbt/models/sources.yml` | Declares the Bronze tables that Python loaded. dbt only reads them. |
 | Snapshots | `dbt/snapshots/bronze_history.yml` | Keeps a history of every Bronze row, in the `history` schema (slowly changing dimension type 2: old versions are closed, not deleted). The pipeline deletes history rows that have been invalid for over 90 days. |
 | Silver models | `dbt/models/silver/*.sql` | Clean, type and rename columns. One file = one table in `silver`. |
-| Gold models | `dbt/models/gold/*.sql` | Dimensions, facts and the customer mart. One file = one table. |
+| Gold models | `dbt/models/gold/*.sql` | Dimensions, facts and two customer tables (`customer_rfm`, `customer_cohort`). One file = one table. |
 | Tests | `*.yml` (`unique`, `not_null`, `relationships`, `accepted_values`) and `dbt/tests/*.sql` | A `.sql` test is a query that must return no rows, for example "Gold revenue equals Silver revenue". |
 | Selectors | `dbt/selectors.yml` | `silver` and `gold` pick which part of the project one `dbt build` runs. |
 | Macros | `dbt/macros/` | `generate_schema_name` writes to `silver`, `gold_a` or `gold_b` exactly; `refuse_current_gold` stops a build from overwriting the Gold that Power BI is reading. |
@@ -150,9 +152,9 @@ Bronze Layer   — raw data + audit / lineage / staging / quarantine
     ↓  dbt: record history, clean, test
 Silver Layer   — 13 standardized tables with snapshot identity
     ↓  dbt: model, test, swap
-Gold Layer     — star schemas for sales, inventory and production + customer RFM mart
+Gold Layer     — star schemas for sales, inventory, production and purchasing + customer RFM and cohort tables
     ↓
-Dashboard      — Sales Performance reporting (Power BI)
+Dashboard      — 5 report pages (Power BI)
 ```
 
 | Layer | Role | Outcome |
@@ -160,7 +162,7 @@ Dashboard      — Sales Performance reporting (Power BI)
 | Bronze | Raw landing with audit and lineage | Source data, per-run staging, rejected records, retry-safe publication |
 | Silver | Cleaning and standardization (dbt) | 13 clean analytical tables, Bronze row history in `history` |
 | Gold | Analytical model (dbt) | 7 dimensions, 4 facts, `customer_rfm`, `customer_cohort`, tested, current + 1 previous version |
-| Dashboard | Consumption / reporting | Sales Performance reporting from analytical output |
+| Dashboard | Consumption / reporting | 5 Power BI pages: sales, category and channel, customers, inventory and production, purchasing |
 
 ---
 
@@ -231,7 +233,7 @@ When a test fails the run stops before Gold. Silver is replaced in place, so it 
 
 ### Phase 4D — Gold: Safe Analytical Layer (Star Schema)
 
-Gold builds a star schema for sales, inventory, production and purchasing, plus a customer mart:
+Gold builds a star schema for sales, inventory, production and purchasing, plus two customer tables. That is 13 tables: 7 dimensions, 4 facts, `customer_rfm` and `customer_cohort`:
 
 ```text
 gold.dim_date
@@ -257,7 +259,7 @@ gold.fact_purchasing     (grain: purchase order line; ordered, received, rejecte
 
 Gold is built by dbt (`dbt/models/gold`) and tested before anyone sees it: primary and foreign keys, not-null and unique columns, and a test that revenue, quantity and order counts match Silver exactly.
 
-Gold is never built in the schema consumers read. The pipeline builds it in `gold_a` or `gold_b`, whichever is not in use, and records the dbt result in `bronze.dbt_candidate_validation`. Only when every test passed does one transaction repoint the stable views `gold.dim_*` / `gold.fact_sales`, `gold.gold_current_pointer` and `gold.gold_publication_audit` to the new build. If anything fails, the previous version keeps serving (fail-closed). The other schema keeps the previous version until the next build, so there is always one version to go back to. A dbt pre-hook refuses to rebuild the schema in use.
+Gold is never built in the schema consumers read. The pipeline builds it in `gold_a` or `gold_b`, whichever is not in use, and records the dbt result in `bronze.dbt_candidate_validation`. Only when every test passed does one transaction repoint the stable views `gold.*`, `gold.gold_current_pointer` and `gold.gold_publication_audit` to the new build. If anything fails, the previous version keeps serving (fail-closed). The other schema keeps the previous version until the next build, so there is always one version to go back to. A dbt pre-hook refuses to rebuild the schema in use.
 
 Consumers (Power BI, `validate_sales_kpis.py`, `validate_dashboard_metrics.py`) read the views. The publish drops and recreates them in the same transaction (column changes between versions do not block publication), with `lock_timeout` bounded by `GOLD_PUBLISH_LOCK_TIMEOUT_SECONDS` (default 30). The new views need `GRANT SELECT` for the BI role: set `GOLD_CONSUMER_READ_ROLE=<role>` to have every publish grant it.
 
@@ -290,11 +292,13 @@ src/
 │   ├── cli.py
 │   └── reporter.py
 ├── core/                        # Settings (pydantic-settings)
+├── jobs/                        # PlatformBootstrapJob: schemas and metadata tables
 ├── shared/                      # Shared ingestion infrastructure
 │   ├── connectors/              # SQL Server + PostgreSQL connectors
 │   ├── ingestion/               # Audit, staging, quarantine, retry, checkpoint, publish
 │   ├── services/                # ConnectionHealthService
-│   └── security/                # Log redaction (che password/credentials trong log)
+│   ├── observability/           # Structured logging
+│   └── security/                # Log redaction (hides passwords and credentials in logs)
 ├── features/
 │   ├── Sales_Performance/       # Sales Bronze + domain logic
 │   │   ├── domain/bronze/       # SalesExtractor, BronzeLoader, BronzeValidator
@@ -306,20 +310,25 @@ src/
 
 scripts/
 ├── source/                      # Extraction / profiling from the source system
+├── setup/                       # Creates the read-only SQL Server login for Airflow
 ├── ingestion/                   # Operational ingestion wrappers
 ├── transformation/              # Silver validation script
 └── warehouse/                   # PostgreSQL schema, DDL, Gold validation scripts
 
-dbt/                             # dbt project: snapshots, Silver and Gold models, tests
-tests/                           # 43 test files — contract, unit, integration
-docs/                            # Architecture, execution evidence, project notes
-notebooks/                       # Exploratory and analytical notebooks
-Dashboard/                       # Dashboard assets and preview image
+airflow/                         # Airflow image, start script and the daily DAG
+dbt/                             # dbt project: 16 snapshots, 13 Silver and 13 Gold models, tests
+tests/                           # 44 test files — contract, unit, integration
+docs/                            # Architecture page, feature documents, execution evidence
+Dashboard/                       # Power BI report (.pbix) and preview image
+.github/workflows/               # CI, and the GitHub Pages site (architecture page + data catalogue)
 docker-compose.yml               # Local PostgreSQL warehouse
+docker-compose.airflow.yml       # Airflow and its own PostgreSQL
 requirements.txt                 # Python dependencies
 ```
 
 ## Workflow overview
+
+This is one full run (`python main.py`). Airflow runs the same steps as three tasks, `--stage bronze`, `--stage silver` and `--stage gold`, tied together by the `snapshot_id`; the cleanup then runs after Gold.
 
 ```mermaid
 flowchart TD
@@ -499,7 +508,9 @@ python -m pytest -q
 
 Tests marked `@pytest.mark.integration` connect to the databases, read and write data, and verify end-to-end behavior. CI runs this test lane only when the database prerequisites are available.
 
-**43 test files** cover: architecture contracts; Bronze (extraction, staging, audit, quarantine, retry, checkpoint, publication, resume); Silver (dbt models, tests, row history, gating); and Gold (dbt build, tests, swap, publication, constraints, retry, reruns, publication preservation).
+**44 test files** cover: architecture contracts; Bronze (extraction, staging, audit, quarantine, retry, checkpoint, publication, resume); Silver (dbt models, tests, row history, gating); and Gold (dbt build, tests, swap, publication, constraints, retry, reruns, publication preservation); and the Airflow DAG.
+
+**dbt tests** run inside every `dbt build`: 68 data tests with Silver, 28 data tests and 1 unit test with Gold.
 
 ---
 
@@ -509,17 +520,30 @@ Tests marked `@pytest.mark.integration` connect to the databases, read and write
 |---|---|---|
 | Phase 4A | Foundation: injectable services, pydantic-settings, TableSpec, result model | ✅ Done |
 | Phase 4B | Bronze runtime: audit, quarantine, staging, retry/reconciliation, atomic publication | ✅ Done |
-| Phase 4C | Silver with dbt: history snapshots, 6 models, 32 tests, snapshot pointer | ✅ Done |
-| Phase 4D | Gold with dbt: build aside in gold_a/gold_b, tests, atomic view swap | ✅ Done |
+| Phase 4C | Silver with dbt: 16 history snapshots, 13 models, 68 data tests, snapshot pointer | ✅ Done |
+| Phase 4D | Gold with dbt: 13 models, 28 data tests and 1 unit test, build aside in gold_a/gold_b, atomic view swap | ✅ Done |
 | Phase 4E | CLI + focused delivery tests | ✅ Done |
+| Category and channel | `product_category`, `product_subcategory`, `is_online_order` in Gold and in the report | ✅ Done |
+| Purchasing | 3 Bronze and 3 Silver tables, `dim_vendor`, `fact_purchasing`, report page | ✅ Done |
+| Customer retention | `customer_cohort`, new / returning / retained customer charts | ✅ Done |
+| Operations | Email alert, cleanup of old run-audit rows, one Airflow task per layer | ✅ Done; the split DAG has passed a manual run, its first 09:00 run is still to come |
+| Data catalogue | dbt docs on GitHub Pages, all 26 models described | ✅ Done |
 
-**Latest test results (2026-12-22):** 182 offline tests, the PostgreSQL integration suite and 3 Airflow DAG tests passed
+**Latest CI results (2026-12-24, commit `79bdfa5`):** 190 offline tests and 51 PostgreSQL integration tests passed. CI skips the 9 Airflow DAG tests, which need Airflow; run them in the container (see [Scheduling with Airflow](#scheduling-with-airflow)).
 
 ---
 
 ## Dashboard
 
-The dashboard is the final data consumption layer. It presents Sales Performance metrics to business users based on analytical tables validated in Silver/Gold.
+The dashboard is the final data consumption layer. It reads the tested `gold.*` views. The report is `Dashboard/SalesPerformance.pbix`, with 5 pages:
+
+| Page | Shows |
+|---|---|
+| Sales Performance | Revenue, orders and top products (image below) |
+| Category & Channel | Sales by product category, online and reseller |
+| Customers | RFM segments; new, returning and retained customers |
+| Inventory & Production | Stock levels and production |
+| Purchasing | Spend and rejected quantity by vendor |
 
 ![Sales Performance Dashboard](Dashboard/SalesPerformanceDashboard.png)
 
@@ -531,9 +555,9 @@ The dashboard is the final data consumption layer. It presents Sales Performance
 docker compose -f docker-compose.airflow.yml up -d --build   # UI: http://localhost:8080
 ```
 
-- DAG `adventureworks_daily` (`airflow/dags/`) runs at 09:00 Asia/Ho_Chi_Minh: `run_pipeline` (`main.py`), then `validate_silver` and `validate_sales_kpis`. It starts paused.
+- DAG `adventureworks_daily` (`airflow/dags/`) is scheduled for 09:00 Asia/Ho_Chi_Minh: `bronze`, `silver` and `gold` (each one `main.py --stage ...` call), then `validate_silver` and `validate_sales_kpis` in parallel. It starts paused.
 - The pipeline keeps its own writer lease, audit tables and safe Gold swap; Airflow only schedules it and keeps run history and logs.
-- Each task retries once after 20 minutes (longer than the 15-minute writer lease a killed run leaves behind); `run_pipeline` is stopped after 2 hours and each validator after 15 minutes.
+- Each task retries once after 20 minutes (longer than the 15-minute writer lease a killed run leaves behind). Time limits: `bronze` 90 minutes, `silver` and `gold` 40 minutes each, each validator 15 minutes.
 - The containers restart with Docker (`restart: unless-stopped`), so a PC restart does not skip the 09:00 run as long as Docker Desktop starts.
 - The container runs `airflow/start.sh` instead of `airflow standalone`: the scheduler starts only after the API server answers, so a run caught up after a restart does not fail with "Connection refused". It also makes one call to the API that tasks use, because the first call takes about 30 seconds and would time out the first task. Task logs are kept in the `airflow_logs` volume.
 - DAG tests: `docker compose -f docker-compose.airflow.yml exec airflow bash -c "cd /opt/aw && python -m pytest tests/test_airflow_dag.py"` (skipped on the host, which has no Airflow).
@@ -543,7 +567,7 @@ docker compose -f docker-compose.airflow.yml up -d --build   # UI: http://localh
 
 [Healthchecks.io](https://healthchecks.io) emails you when the daily run fails, and also when it does not happen at all (PC or Docker off, DAG paused). When a run ends, the DAG calls the check's address: `<address>` after a good run, `<address>/fail` after a final failure (retries used up). If no call arrives in time, Healthchecks.io sends the email by itself.
 
-1. Create a Healthchecks.io account and add a check with schedule type **Cron**, expression `0 9 * * *`, time zone `Asia/Saigon`, grace time **1 hour 30 minutes**. A normal run takes 10-20 minutes; a failed try, the 20-minute wait and a second run still fit. A longer run sends an early "down" email, then an "up" email when it finishes.
+1. Create a Healthchecks.io account and add a check with schedule type **Cron**, expression `0 9 * * *`, time zone `Asia/Saigon`, grace time **1 hour 30 minutes**. A normal run takes a few minutes; a failed try, the 20-minute wait and a second run still fit. A longer run sends an early "down" email, then an "up" email when it finishes.
 2. Copy the check's ping URL into `.env` in the project folder: `HEALTHCHECKS_PING_URL=<your ping URL>`. Treat it as a secret: anyone who has it can send false signals.
 3. Load it when no run is active: `docker compose -f docker-compose.airflow.yml up -d airflow` (a plain `restart` does not re-read `.env`).
 
