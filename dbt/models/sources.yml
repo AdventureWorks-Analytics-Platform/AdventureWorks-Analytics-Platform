@@ -2,21 +2,38 @@ version: 2
 
 sources:
   - name: bronze
+    description: Raw copies of the source tables, loaded by Python from SQL Server AdventureWorks2012. Column names stay as in the source.
     schema: bronze
     tables:
       - name: sales_order_header
+        description: 'Sales orders: one row per order.'
       - name: sales_order_detail
+        description: 'Sales order lines: one row per product in an order.'
       - name: customer
+        description: Customers, both individuals and stores.
       - name: sales_territory
+        description: Sales territories.
       - name: sales_person
+        description: Salespeople, with quota, bonus and commission.
       - name: product
+        description: Products the company makes or buys.
       - name: product_category
+        description: Top level of the product tree, for example Bikes.
       - name: product_subcategory
+        description: Second level of the product tree, for example Road Bikes.
       - name: person
+        description: People; used for the names of customers and salespeople.
       - name: location
+        description: Places where stock is kept or products are made.
       - name: product_inventory
+        description: Stock on hand per product and location.
       - name: work_order
+        description: 'Work orders: orders to produce a product.'
       - name: scrap_reason
+        description: Reasons why products are scrapped in production.
       - name: purchase_order_header
+        description: 'Purchase orders sent to vendors: one row per order.'
       - name: purchase_order_detail
+        description: 'Purchase order lines: one row per product in an order.'
       - name: vendor
+        description: Vendors (suppliers) the company buys from.

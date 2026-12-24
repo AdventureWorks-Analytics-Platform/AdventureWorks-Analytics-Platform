@@ -1,10 +1,15 @@
-# Publishes only docs/architecture/ (the interactive architecture page) to GitHub Pages.
+# Publishes the architecture page (docs/architecture/) at the root of GitHub Pages and
+# the dbt docs (tables, columns and lineage) at /dbt/.
 name: pages
 
 on:
   push:
     branches: [main]
-    paths: ["docs/architecture/**", ".github/workflows/pages.yml"]
+    paths:
+      - "docs/architecture/**"
+      - "dbt/**"
+      - "requirements-dbt.txt"
+      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:
@@ -24,9 +29,25 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Build the site
+        env:
+          # The profile only needs to render: no database is contacted.
+          POSTGRES_PASSWORD: dbt_docs_only
+          DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+        run: |
+          pip install -r requirements-dbt.txt
+          cp dbt/profiles.yml.example dbt/profiles.yml
+          dbt parse --project-dir dbt --profiles-dir dbt
+          dbt docs generate --empty-catalog --static --no-compile --project-dir dbt --profiles-dir dbt
+          mkdir -p site/dbt
+          cp -r docs/architecture/. site/
+          cp dbt/target/static_index.html site/dbt/index.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: docs/architecture
+          path: site
       - id: deployment
         uses: actions/deploy-pages@v4

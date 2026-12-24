@@ -8,6 +8,8 @@ In addition to the Bronze, Silver, and Gold layers, the system includes a **shar
 
 **Interactive architecture diagram:** [open it in the browser](https://adventureworks-analytics-platform.github.io/AdventureWorks-Analytics-Platform/) (zoom, click a component to see its code links). Source: `docs/architecture/index.html`.
 
+**Data catalogue (dbt docs):** [open it in the browser](https://adventureworks-analytics-platform.github.io/AdventureWorks-Analytics-Platform/dbt/) to see what each table and column means and which tables it is built from. Source: the descriptions in `dbt/models/`; rebuilt by `.github/workflows/pages.yml` on each push to `main` that changes `dbt/`.
+
 [![Architecture diagram](docs/architecture/preview.png)](https://adventureworks-analytics-platform.github.io/AdventureWorks-Analytics-Platform/)
 
 ---

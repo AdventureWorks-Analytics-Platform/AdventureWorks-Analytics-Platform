@@ -3,42 +3,129 @@ version: 2
 # Primary and foreign keys are real constraints, added by each model.
 models:
   - name: dim_product
+    description: One row per product, to slice sales, stock, production and purchasing by product.
     columns:
+      - name: product_id
+        description: Product number, the key of this table.
+      - name: product_name
+        description: Name of the product.
+      - name: product_number
+        description: Product code used by the business, for example BK-R93R-62.
+      - name: product_line
+        description: R road, M mountain, T touring, S standard; empty when not set.
+      - name: product_class
+        description: H high, M medium, L low; empty when not set.
+      - name: product_style
+        description: W women, M men, U universal; empty when not set.
+      - name: product_subcategory
+        description: Second level of the product tree, for example Road Bikes. 'Uncategorized' when the source product has none.
       - name: product_category
-        description: "'Uncategorized' when the product has no subcategory; same for product_subcategory."
+        description: "Top level of the product tree: Bikes, Components, Clothing or Accessories. 'Uncategorized' when the source product has no subcategory."
         data_tests: [not_null]
+      - name: list_price
+        description: Catalogue selling price.
+      - name: standard_cost
+        description: Standard cost of one unit.
+      - name: safety_stock_level
+        description: Lowest stock the business wants to hold.
+      - name: reorder_point
+        description: Stock level below which the product should be reordered.
+      - name: is_discontinued
+        description: True when the source has a discontinued date.
+      - name: created_at
+        description: "{{ doc('created_at') }}"
+      - name: gold_version
+        description: "{{ doc('gold_version') }}"
+      - name: source_snapshot_id
+        description: "{{ doc('source_snapshot_id') }}"
 
   - name: fact_sales
+    description: 'One row per product line of a sales order. The main table for revenue: sum(net_sales).'
     columns:
+      - name: sales_order_detail_id
+        description: Order line number, the key of this table.
+      - name: sales_order_id
+        description: Sales order. Count the distinct values to count orders.
+      - name: order_date_id
+        description: Order day, YYYYMMDD; links to dim_date.
+        data_tests: [not_null]
+      - name: customer_id
+        description: Links to dim_customer.
+        data_tests: [not_null]
+      - name: product_id
+        description: Links to dim_product.
+        data_tests: [not_null]
+      - name: territory_id
+        description: Links to dim_territory.
+      - name: salesperson_id
+        description: Links to dim_salesperson; empty for online orders.
       - name: is_online_order
         description: Sales channel, true for online and false for reseller orders.
         data_tests: [not_null]
-      - name: order_date_id
-        data_tests: [not_null]
-      - name: customer_id
-        data_tests: [not_null]
-      - name: product_id
-        data_tests: [not_null]
       - name: order_qty
+        description: Units sold.
         data_tests: [not_null]
       - name: unit_price
+        description: Selling price of one unit, before discount.
         data_tests: [not_null]
       - name: discount_amount
+        description: 'Money taken off the line: units x unit price - line_total.'
         data_tests: [not_null]
       - name: line_total
+        description: Line amount after discount, without the order's tax and freight.
         data_tests: [not_null]
+      - name: net_sales
+        description: Revenue of the line. Same value as line_total.
+      - name: created_at
+        description: "{{ doc('created_at') }}"
+      - name: gold_version
+        description: "{{ doc('gold_version') }}"
+      - name: source_snapshot_id
+        description: "{{ doc('source_snapshot_id') }}"
 
   - name: customer_rfm
     description: One row per buying customer; RFM scores 1-5 (5 is best), segment and historical CLV.
     columns:
+      - name: customer_id
+        description: Links to dim_customer; the key of this table.
+      - name: first_order_date
+        description: Day of the first order.
+      - name: last_order_date
+        description: Day of the latest order.
+      - name: recency_days
+        description: Days between the customer's latest order and the last order in the data, not today.
+      - name: frequency
+        description: Number of orders.
+      - name: monetary
+        description: Total revenue from the customer.
+        data_tests: [not_null]
+      - name: r_score
+        description: Recency score, 1 to 5; 5 bought most recently.
+      - name: f_score
+        description: Frequency score, 1 to 5; 5 orders most often.
+      - name: m_score
+        description: Monetary score, 1 to 5; 5 spends most.
+      - name: rfm_code
+        description: The three scores side by side, for example 545.
       - name: segment
+        description: 'Customer group from the recency and frequency scores: Champions, Loyal, New, At risk, Lost or Need attention.'
         data_tests:
           - not_null
           - accepted_values:
               arguments:
                 values: [Champions, Loyal, New, At risk, Lost, Need attention]
-      - name: monetary
-        data_tests: [not_null]
+      - name: avg_order_value
+        description: 'Average revenue per order: monetary / frequency.'
+      - name: lifetime_days
+        description: Days between the first and the latest order.
+      - name: annual_value
+        description: 'Historical customer lifetime value (CLV): revenue per active year, counting at least one year.'
+      - name: created_at
+        description: "{{ doc('created_at') }}"
+      - name: gold_version
+        description: "{{ doc('gold_version') }}"
+      - name: source_snapshot_id
+        description: "{{ doc('source_snapshot_id') }}"
 
   - name: customer_cohort
     description: >-
@@ -46,27 +133,96 @@ models:
       sum(active_customers) / sum(cohort_size); do not add up either column across months.
     columns:
       - name: customer_type
+        description: INDIVIDUAL or STORE; the two buy at a different pace.
         data_tests:
           - accepted_values:
               arguments:
                 values: [INDIVIDUAL, STORE]
+      - name: cohort_month
+        description: Month of the first order, as its first day. Customers who start in the same month form a cohort.
       - name: months_since_first
         description: 0 is the month of the first order, so its active_customers are the new customers.
+      - name: activity_month
+        description: The month this row describes, as its first day.
+      - name: cohort_size
+        description: Number of customers who started in cohort_month; repeated on every row of the cohort.
       - name: active_customers
         description: Customers with at least one order in activity_month, 0 when nobody bought.
         data_tests: [not_null]
+      - name: revenue
+        description: Revenue from the cohort in activity_month.
+      - name: created_at
+        description: "{{ doc('created_at') }}"
+      - name: gold_version
+        description: "{{ doc('gold_version') }}"
+      - name: source_snapshot_id
+        description: "{{ doc('source_snapshot_id') }}"
 
   - name: fact_inventory
     description: Stock per product and location as of the run, with value and stock-out / reorder / overstock flags.
     columns:
+      - name: product_id
+        description: Links to dim_product. Together with location_id it is the key of this table.
+      - name: location_id
+        description: Links to dim_location.
+      - name: shelf
+        description: Shelf in the location.
+      - name: bin
+        description: Bin on the shelf.
+      - name: quantity
+        description: Units on hand at this location.
       - name: inventory_value
+        description: 'Value of this stock: quantity x standard cost.'
         data_tests: [not_null]
+      - name: product_quantity
+        description: Units of the product over all its locations; repeated on each location, so do not add it up.
+      - name: is_stockout
+        description: True when the product has no units left anywhere.
+      - name: is_below_reorder
+        description: True when product_quantity is below the reorder point.
+      - name: is_overstock
+        description: True when product_quantity is more than 3 x the safety stock level.
+      - name: created_at
+        description: "{{ doc('created_at') }}"
+      - name: gold_version
+        description: "{{ doc('gold_version') }}"
+      - name: source_snapshot_id
+        description: "{{ doc('source_snapshot_id') }}"
 
   - name: fact_production
     description: One row per work order, with scrap rate, production days and whether it finished late.
     columns:
+      - name: work_order_id
+        description: Work order number, the key of this table.
+      - name: product_id
+        description: Links to dim_product.
+      - name: order_qty
+        description: Units to make.
+      - name: stocked_qty
+        description: Good units put into stock.
+      - name: scrapped_qty
+        description: Units thrown away because they failed inspection.
+      - name: scrap_rate
+        description: 'Share of units scrapped: scrapped_qty / order_qty.'
+      - name: scrap_reason
+        description: Why units were scrapped; empty when none were.
       - name: start_date
+        description: Day production started.
         data_tests: [not_null]
+      - name: end_date
+        description: Day production ended.
+      - name: due_date
+        description: Day the work order was due.
+      - name: production_days
+        description: Days from start to end.
+      - name: is_late
+        description: True when production ended after the due date.
+      - name: created_at
+        description: "{{ doc('created_at') }}"
+      - name: gold_version
+        description: "{{ doc('gold_version') }}"
+      - name: source_snapshot_id
+        description: "{{ doc('source_snapshot_id') }}"
 
   - name: fact_purchasing
     description: >
@@ -74,20 +230,180 @@ models:
       sum(rejected_qty) / sum(received_qty). There is no on-time measure: the source has
       no received date, and the ship date is before the due date on 99.9% of the lines.
     columns:
+      - name: purchase_order_detail_id
+        description: Purchase order line number, the key of this table.
+      - name: purchase_order_id
+        description: Purchase order this line belongs to.
       - name: order_date_id
+        description: Order day, YYYYMMDD; links to dim_date.
         data_tests: [not_null]
+      - name: ship_date_id
+        description: Estimated ship day, YYYYMMDD; links to dim_date.
       - name: due_date_id
+        description: Day the product is expected, YYYYMMDD; links to dim_date.
         data_tests: [not_null]
       - name: vendor_id
+        description: Links to dim_vendor.
         data_tests: [not_null]
       - name: product_id
+        description: Links to dim_product.
         data_tests: [not_null]
       - name: order_status
-        description: Orders with status Rejected have nearly all their units rejected.
+        description: Pending, Approved, Rejected or Complete. Orders with status Rejected have nearly all their units rejected.
         data_tests: [not_null]
+      - name: order_qty
+        description: Units ordered.
+      - name: received_qty
+        description: Units received from the vendor.
+      - name: rejected_qty
+        description: Received units that failed inspection.
+      - name: stocked_qty
+        description: Units accepted into stock.
+      - name: unit_price
+        description: Price the vendor charges for one unit.
       - name: line_total
         description: Order quantity x unit price, without the order's tax and freight.
         data_tests: [not_null]
+      - name: created_at
+        description: "{{ doc('created_at') }}"
+      - name: gold_version
+        description: "{{ doc('gold_version') }}"
+      - name: source_snapshot_id
+        description: "{{ doc('source_snapshot_id') }}"
+
+  - name: dim_customer
+    description: One row per customer, to slice sales by customer.
+    columns:
+      - name: customer_id
+        description: Customer number, the key of this table.
+      - name: person_id
+        description: Person behind the customer. For a store it is the contact person.
+      - name: store_id
+        description: Store behind the customer; empty for individuals.
+      - name: territory_id
+        description: Sales territory of the customer.
+      - name: account_number
+        description: Account number given by the source system.
+      - name: customer_name
+        description: Full name for an individual, account number for a store.
+      - name: customer_type
+        description: INDIVIDUAL when there is a person and no store, otherwise STORE.
+      - name: customer_name_source
+        description: 'Where customer_name comes from: PERSON (full name) or ACCOUNT (account number).'
+      - name: created_at
+        description: "{{ doc('created_at') }}"
+      - name: gold_version
+        description: "{{ doc('gold_version') }}"
+      - name: source_snapshot_id
+        description: "{{ doc('source_snapshot_id') }}"
+
+  - name: dim_date
+    description: One row per day, without gaps, from the first to the last date used by sales or purchase orders.
+    columns:
+      - name: date_id
+        description: The day as a number, YYYYMMDD; the key of this table. Facts link to it.
+      - name: full_date
+        description: The day as a date.
+      - name: year_number
+        description: Year, for example 2013.
+      - name: quarter_number
+        description: Quarter, 1 to 4.
+      - name: month_number
+        description: Month, 1 to 12.
+      - name: month_name
+        description: Month in English, for example January.
+      - name: day_number
+        description: Day of the month, 1 to 31.
+      - name: is_weekend
+        description: True on Saturday and Sunday.
+      - name: created_at
+        description: "{{ doc('created_at') }}"
+      - name: gold_version
+        description: "{{ doc('gold_version') }}"
+      - name: source_snapshot_id
+        description: "{{ doc('source_snapshot_id') }}"
+
+  - name: dim_location
+    description: One row per stock or production location.
+    columns:
+      - name: location_id
+        description: Location number, the key of this table.
+      - name: location_name
+        description: Name of the location, for example Paint Shop.
+      - name: cost_rate
+        description: Standard cost per hour of the location.
+      - name: availability
+        description: Work capacity of the location, in hours.
+      - name: created_at
+        description: "{{ doc('created_at') }}"
+      - name: gold_version
+        description: "{{ doc('gold_version') }}"
+      - name: source_snapshot_id
+        description: "{{ doc('source_snapshot_id') }}"
+
+  - name: dim_salesperson
+    description: One row per salesperson.
+    columns:
+      - name: salesperson_id
+        description: Salesperson number, the key of this table.
+      - name: business_entity_id
+        description: The same number under its source name; it links to the person table.
+      - name: territory_id
+        description: Territory the salesperson works in; empty when none is assigned.
+      - name: sales_quota
+        description: Yearly sales target; empty when none is set.
+      - name: bonus
+        description: Bonus paid when the quota is met.
+      - name: commission_pct
+        description: 'Commission as a fraction of sales: 0.012 means 1.2%.'
+      - name: salesperson_name
+        description: First and last name.
+      - name: created_at
+        description: "{{ doc('created_at') }}"
+      - name: gold_version
+        description: "{{ doc('gold_version') }}"
+      - name: source_snapshot_id
+        description: "{{ doc('source_snapshot_id') }}"
+
+  - name: dim_territory
+    description: One row per sales territory.
+    columns:
+      - name: territory_id
+        description: Territory number, the key of this table.
+      - name: territory_name
+        description: Name of the territory, for example Northwest.
+      - name: country_region_code
+        description: Country code, for example US.
+      - name: territory_group
+        description: Part of the world the territory belongs to, for example Europe.
+      - name: created_at
+        description: "{{ doc('created_at') }}"
+      - name: gold_version
+        description: "{{ doc('gold_version') }}"
+      - name: source_snapshot_id
+        description: "{{ doc('source_snapshot_id') }}"
+
+  - name: dim_vendor
+    description: One row per vendor (supplier).
+    columns:
+      - name: vendor_id
+        description: Vendor number, the key of this table.
+      - name: account_number
+        description: Account number of the vendor.
+      - name: vendor_name
+        description: Company name.
+      - name: credit_rating
+        description: 1 superior, 2 excellent, 3 above average, 4 average, 5 below average.
+      - name: is_preferred
+        description: True when the business prefers this vendor over others for the same product.
+      - name: is_active
+        description: True when the vendor is still in use.
+      - name: created_at
+        description: "{{ doc('created_at') }}"
+      - name: gold_version
+        description: "{{ doc('gold_version') }}"
+      - name: source_snapshot_id
+        description: "{{ doc('source_snapshot_id') }}"
 
 unit_tests:
   - name: customer_cohort_follows_customers_by_month

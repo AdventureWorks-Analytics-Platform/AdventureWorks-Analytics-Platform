@@ -2,182 +2,457 @@ version: 2
 
 models:
   - name: sales_order_header_clean
+    description: 'One row per sales order: dates, customer, channel and order totals.'
     columns:
       - name: sales_order_id
+        description: Sales order number, the key of this table.
         data_tests:
           - unique
           - not_null
       - name: order_date
+        description: Day the customer placed the order.
         data_tests:
           - not_null
+      - name: due_date
+        description: Day the order is due to the customer.
+      - name: ship_date
+        description: Day the order was shipped.
       - name: customer_id
+        description: Customer who placed the order.
         data_tests:
           - not_null
           - relationships:
               arguments: {to: ref('customer_clean'), field: customer_id}
       - name: salesperson_id
+        description: Salesperson who took the order; empty for online orders.
         data_tests:
           - relationships:
               arguments: {to: ref('sales_person_clean'), field: salesperson_id}
       - name: territory_id
+        description: Sales territory of the order.
         data_tests:
           - relationships:
               arguments: {to: ref('sales_territory_clean'), field: territory_id}
+      - name: subtotal
+        description: Order amount before tax and freight.
+      - name: tax_amt
+        description: Tax of the whole order.
+      - name: freight
+        description: Shipping cost of the whole order.
+      - name: total_due
+        description: 'Amount the customer pays: subtotal + tax + freight.'
+      - name: is_online_order
+        description: True when the customer ordered online, false when a salesperson took the order.
+      - name: status_code
+        description: 'Order status: 1 in process, 2 approved, 3 backordered, 4 rejected, 5 shipped, 6 cancelled.'
+      - name: _source_system
+        description: "{{ doc('_source_system') }}"
+      - name: _load_date
+        description: "{{ doc('_load_date') }}"
+      - name: _record_hash
+        description: "{{ doc('_record_hash') }}"
+      - name: source_snapshot_id
+        description: "{{ doc('source_snapshot_id') }}"
+
   - name: sales_order_detail_clean
+    description: One row per product line of a sales order.
     columns:
-      - name: sales_order_detail_id
-        data_tests:
-          - unique
-          - not_null
       - name: sales_order_id
+        description: Order this line belongs to.
         data_tests:
           - not_null
           - relationships:
               arguments: {to: ref('sales_order_header_clean'), field: sales_order_id}
+      - name: sales_order_detail_id
+        description: Line number, unique across all orders; the key of this table.
+        data_tests:
+          - unique
+          - not_null
       - name: product_id
+        description: Product sold.
         data_tests:
           - not_null
           - relationships:
               arguments: {to: ref('product_clean'), field: product_id}
       - name: order_qty
+        description: Units ordered.
         data_tests:
           - not_null
       - name: unit_price
+        description: Selling price of one unit, before discount.
         data_tests:
           - not_null
+      - name: unit_price_discount
+        description: 'Discount as a fraction: 0.10 means 10% off.'
+      - name: line_total
+        description: Line amount after discount.
+      - name: _source_system
+        description: "{{ doc('_source_system') }}"
+      - name: _load_date
+        description: "{{ doc('_load_date') }}"
+      - name: _record_hash
+        description: "{{ doc('_record_hash') }}"
+      - name: source_snapshot_id
+        description: "{{ doc('source_snapshot_id') }}"
+
   - name: customer_clean
+    description: One row per customer, with a readable name and the customer type.
     columns:
       - name: customer_id
+        description: Customer number, the key of this table.
         data_tests:
           - unique
           - not_null
+      - name: person_id
+        description: Person behind the customer. For a store it is the contact person.
+      - name: store_id
+        description: Store behind the customer; empty for individuals.
+      - name: territory_id
+        description: Sales territory of the customer.
       - name: account_number
+        description: Account number given by the source system.
         data_tests:
           - not_blank
       - name: customer_name
+        description: Full name for an individual, account number for a store.
         data_tests:
           - not_blank
+      - name: customer_type
+        description: INDIVIDUAL when there is a person and no store, otherwise STORE.
+      - name: customer_name_source
+        description: 'Where customer_name comes from: PERSON (full name) or ACCOUNT (account number).'
+      - name: _source_system
+        description: "{{ doc('_source_system') }}"
+      - name: _load_date
+        description: "{{ doc('_load_date') }}"
+      - name: _record_hash
+        description: "{{ doc('_record_hash') }}"
+      - name: source_snapshot_id
+        description: "{{ doc('source_snapshot_id') }}"
+
   - name: sales_territory_clean
+    description: One row per sales territory.
     columns:
       - name: territory_id
+        description: Territory number, the key of this table.
         data_tests:
           - unique
           - not_null
       - name: territory_name
+        description: Name of the territory, for example Northwest.
         data_tests:
           - not_blank
       - name: country_region_code
+        description: Country code, for example US.
         data_tests:
           - not_blank
       - name: territory_group
+        description: Part of the world the territory belongs to, for example Europe.
         data_tests:
           - not_blank
+      - name: _source_system
+        description: "{{ doc('_source_system') }}"
+      - name: _load_date
+        description: "{{ doc('_load_date') }}"
+      - name: _record_hash
+        description: "{{ doc('_record_hash') }}"
+      - name: source_snapshot_id
+        description: "{{ doc('source_snapshot_id') }}"
+
   - name: sales_person_clean
+    description: One row per salesperson, with name, quota and commission.
     columns:
       - name: salesperson_id
+        description: Salesperson number, the key of this table.
         data_tests:
           - unique
           - not_null
+      - name: business_entity_id
+        description: The same number under its source name; it links to the person table.
+      - name: territory_id
+        description: Territory the salesperson works in; empty when none is assigned.
+      - name: sales_quota
+        description: Yearly sales target; empty when none is set.
+      - name: bonus
+        description: Bonus paid when the quota is met.
+      - name: commission_pct
+        description: 'Commission as a fraction of sales: 0.012 means 1.2%.'
       - name: salesperson_name
+        description: First and last name.
         data_tests:
           - not_blank
+      - name: _source_system
+        description: "{{ doc('_source_system') }}"
+      - name: _load_date
+        description: "{{ doc('_load_date') }}"
+      - name: _record_hash
+        description: "{{ doc('_record_hash') }}"
+      - name: source_snapshot_id
+        description: "{{ doc('source_snapshot_id') }}"
+
   - name: product_clean
+    description: One row per product, with its category, prices and stock levels.
     columns:
       - name: product_id
+        description: Product number, the key of this table.
         data_tests:
           - unique
           - not_null
       - name: product_name
+        description: Name of the product.
         data_tests:
           - not_blank
       - name: product_number
+        description: Product code used by the business, for example BK-R93R-62.
         data_tests:
           - not_blank
+      - name: product_line
+        description: R road, M mountain, T touring, S standard; empty when not set.
+      - name: class
+        description: H high, M medium, L low; empty when not set.
+      - name: style
+        description: W women, M men, U universal; empty when not set.
       - name: product_subcategory
+        description: Second level of the product tree, for example Road Bikes. 'Uncategorized' when the source product has none.
         data_tests:
           - not_blank
       - name: product_category
-        description: "'Uncategorized' when the source product has no subcategory."
+        description: "Top level of the product tree: Bikes, Components, Clothing or Accessories. 'Uncategorized' when the source product has no subcategory."
         data_tests:
           - not_blank
       - name: list_price
+        description: Catalogue selling price.
         data_tests:
           - not_null
+      - name: standard_cost
+        description: Standard cost of one unit.
+      - name: safety_stock_level
+        description: Lowest stock the business wants to hold.
+      - name: reorder_point
+        description: Stock level below which the product should be reordered.
+      - name: is_discontinued
+        description: True when the source has a discontinued date.
+      - name: _source_system
+        description: "{{ doc('_source_system') }}"
+      - name: _load_date
+        description: "{{ doc('_load_date') }}"
+      - name: _record_hash
+        description: "{{ doc('_record_hash') }}"
+      - name: source_snapshot_id
+        description: "{{ doc('source_snapshot_id') }}"
+
   - name: location_clean
+    description: One row per place where stock is kept or products are made.
     columns:
       - name: location_id
+        description: Location number, the key of this table.
         data_tests: [unique, not_null]
       - name: location_name
+        description: Name of the location, for example Paint Shop.
         data_tests: [not_blank]
+      - name: cost_rate
+        description: Standard cost per hour of the location.
+      - name: availability
+        description: Work capacity of the location, in hours.
+      - name: _source_system
+        description: "{{ doc('_source_system') }}"
+      - name: _load_date
+        description: "{{ doc('_load_date') }}"
+      - name: _record_hash
+        description: "{{ doc('_record_hash') }}"
+      - name: source_snapshot_id
+        description: "{{ doc('source_snapshot_id') }}"
+
   - name: scrap_reason_clean
+    description: One row per reason why products are scrapped (thrown away) in production.
     columns:
       - name: scrap_reason_id
+        description: Reason number, the key of this table.
         data_tests: [unique, not_null]
+      - name: scrap_reason
+        description: The reason in words.
+      - name: _source_system
+        description: "{{ doc('_source_system') }}"
+      - name: _load_date
+        description: "{{ doc('_load_date') }}"
+      - name: _record_hash
+        description: "{{ doc('_record_hash') }}"
+      - name: source_snapshot_id
+        description: "{{ doc('source_snapshot_id') }}"
+
   - name: product_inventory_clean
+    description: 'Stock on hand: one row per product and location.'
     columns:
       - name: product_id
+        description: Product in stock. Together with location_id it is the key of this table.
         data_tests:
           - not_null
           - relationships:
               arguments: {to: ref('product_clean'), field: product_id}
       - name: location_id
+        description: Location that holds the stock.
         data_tests:
           - not_null
           - relationships:
               arguments: {to: ref('location_clean'), field: location_id}
+      - name: shelf
+        description: Shelf in the location.
+      - name: bin
+        description: Bin on the shelf.
       - name: quantity
+        description: Units on hand.
         data_tests: [not_null]
+      - name: _source_system
+        description: "{{ doc('_source_system') }}"
+      - name: _load_date
+        description: "{{ doc('_load_date') }}"
+      - name: _record_hash
+        description: "{{ doc('_record_hash') }}"
+      - name: source_snapshot_id
+        description: "{{ doc('source_snapshot_id') }}"
+
   - name: work_order_clean
+    description: One row per work order, an order to produce a product.
     columns:
       - name: work_order_id
+        description: Work order number, the key of this table.
         data_tests: [unique, not_null]
       - name: product_id
+        description: Product to make.
         data_tests:
           - not_null
           - relationships:
               arguments: {to: ref('product_clean'), field: product_id}
+      - name: order_qty
+        description: Units to make.
+        data_tests: [not_null]
+      - name: stocked_qty
+        description: Good units put into stock.
+      - name: scrapped_qty
+        description: Units thrown away because they failed inspection.
+      - name: start_date
+        description: Day production started.
+      - name: end_date
+        description: Day production ended; empty while it is open.
+      - name: due_date
+        description: Day the work order is due.
       - name: scrap_reason_id
+        description: Why units were scrapped; empty when none were.
         data_tests:
           - relationships:
               arguments: {to: ref('scrap_reason_clean'), field: scrap_reason_id}
-      - name: order_qty
-        data_tests: [not_null]
+      - name: _source_system
+        description: "{{ doc('_source_system') }}"
+      - name: _load_date
+        description: "{{ doc('_load_date') }}"
+      - name: _record_hash
+        description: "{{ doc('_record_hash') }}"
+      - name: source_snapshot_id
+        description: "{{ doc('source_snapshot_id') }}"
+
   - name: vendor_clean
+    description: One row per vendor (supplier).
     columns:
       - name: vendor_id
+        description: Vendor number, the key of this table.
         data_tests: [unique, not_null]
+      - name: account_number
+        description: Account number of the vendor.
       - name: vendor_name
+        description: Company name.
         data_tests: [not_blank]
+      - name: credit_rating
+        description: 1 superior, 2 excellent, 3 above average, 4 average, 5 below average.
+      - name: is_preferred
+        description: True when the business prefers this vendor over others for the same product.
+      - name: is_active
+        description: True when the vendor is still in use.
+      - name: _source_system
+        description: "{{ doc('_source_system') }}"
+      - name: _load_date
+        description: "{{ doc('_load_date') }}"
+      - name: _record_hash
+        description: "{{ doc('_record_hash') }}"
+      - name: source_snapshot_id
+        description: "{{ doc('source_snapshot_id') }}"
+
   - name: purchase_order_header_clean
+    description: 'One row per purchase order: vendor, dates and order totals.'
     columns:
       - name: purchase_order_id
+        description: Purchase order number, the key of this table.
         data_tests: [unique, not_null]
       - name: vendor_id
+        description: Vendor the order was sent to.
         data_tests:
           - not_null
           - relationships:
               arguments: {to: ref('vendor_clean'), field: vendor_id}
+      - name: status_code
+        description: 'Order status: 1 pending, 2 approved, 3 rejected, 4 complete.'
       - name: order_date
+        description: Day the order was placed.
         data_tests: [not_null]
+      - name: ship_date
+        description: Estimated day the vendor ships the order.
+      - name: subtotal
+        description: Order amount before tax and freight.
+      - name: tax_amt
+        description: Tax of the whole order.
+      - name: freight
+        description: Shipping cost of the whole order.
+      - name: total_due
+        description: 'Amount to pay: subtotal + tax + freight.'
+      - name: _source_system
+        description: "{{ doc('_source_system') }}"
+      - name: _load_date
+        description: "{{ doc('_load_date') }}"
+      - name: _record_hash
+        description: "{{ doc('_record_hash') }}"
+      - name: source_snapshot_id
+        description: "{{ doc('source_snapshot_id') }}"
+
   - name: purchase_order_detail_clean
+    description: One row per product line of a purchase order.
     columns:
       - name: purchase_order_detail_id
+        description: Line number, unique across all orders; the key of this table.
         data_tests: [unique, not_null]
       - name: purchase_order_id
+        description: Purchase order this line belongs to.
         data_tests:
           - not_null
           - relationships:
               arguments: {to: ref('purchase_order_header_clean'), field: purchase_order_id}
       - name: product_id
+        description: Product bought.
         data_tests:
           - not_null
           - relationships:
               arguments: {to: ref('product_clean'), field: product_id}
+      - name: due_date
+        description: Day the product is expected.
       - name: order_qty
+        description: Units ordered.
         data_tests: [not_null]
       - name: received_qty
+        description: Units received from the vendor.
         data_tests: [not_null]
       - name: rejected_qty
+        description: Received units that failed inspection.
         data_tests: [not_null]
+      - name: stocked_qty
+        description: 'Units accepted into stock: received - rejected.'
+      - name: unit_price
+        description: Price the vendor charges for one unit.
       - name: line_total
+        description: 'Line amount: order quantity x unit price.'
         data_tests: [not_null]
+      - name: _source_system
+        description: "{{ doc('_source_system') }}"
+      - name: _load_date
+        description: "{{ doc('_load_date') }}"
+      - name: _record_hash
+        description: "{{ doc('_record_hash') }}"
+      - name: source_snapshot_id
+        description: "{{ doc('source_snapshot_id') }}"

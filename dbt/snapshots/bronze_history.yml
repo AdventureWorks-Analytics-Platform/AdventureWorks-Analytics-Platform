@@ -4,66 +4,82 @@ version: 2
 # _record_hash changes; ModifiedDate is not reliable for some source edits.
 snapshots:
   - name: sales_order_header
+    description: "{{ doc('history_table') }}"
     relation: source("bronze", "sales_order_header")
     config:
       unique_key: '"SalesOrderID"'
   - name: sales_order_detail
+    description: "{{ doc('history_table') }}"
     relation: source("bronze", "sales_order_detail")
     config:
       unique_key: '"SalesOrderDetailID"'
   - name: customer
+    description: "{{ doc('history_table') }}"
     relation: source("bronze", "customer")
     config:
       unique_key: '"CustomerID"'
   - name: sales_territory
+    description: "{{ doc('history_table') }}"
     relation: source("bronze", "sales_territory")
     config:
       unique_key: '"TerritoryID"'
   - name: sales_person
+    description: "{{ doc('history_table') }}"
     relation: source("bronze", "sales_person")
     config:
       unique_key: '"BusinessEntityID"'
   - name: product
+    description: "{{ doc('history_table') }}"
     relation: source("bronze", "product")
     config:
       unique_key: '"ProductID"'
   - name: product_category
+    description: "{{ doc('history_table') }}"
     relation: source("bronze", "product_category")
     config:
       unique_key: '"ProductCategoryID"'
   - name: product_subcategory
+    description: "{{ doc('history_table') }}"
     relation: source("bronze", "product_subcategory")
     config:
       unique_key: '"ProductSubcategoryID"'
   - name: person
+    description: "{{ doc('history_table') }}"
     relation: source("bronze", "person")
     config:
       unique_key: '"BusinessEntityID"'
   - name: location
+    description: "{{ doc('history_table') }}"
     relation: source("bronze", "location")
     config:
       unique_key: '"LocationID"'
   - name: product_inventory
+    description: "{{ doc('history_table') }}"
     relation: source("bronze", "product_inventory")
     config:
       unique_key: '"rowguid"'
   - name: work_order
+    description: "{{ doc('history_table') }}"
     relation: source("bronze", "work_order")
     config:
       unique_key: '"WorkOrderID"'
   - name: scrap_reason
+    description: "{{ doc('history_table') }}"
     relation: source("bronze", "scrap_reason")
     config:
       unique_key: '"ScrapReasonID"'
   - name: purchase_order_header
+    description: "{{ doc('history_table') }}"
     relation: source("bronze", "purchase_order_header")
     config:
       unique_key: '"PurchaseOrderID"'
   - name: purchase_order_detail
+    description: "{{ doc('history_table') }}"
     relation: source("bronze", "purchase_order_detail")
     config:
       unique_key: '"PurchaseOrderDetailID"'
   - name: vendor
+    description: "{{ doc('history_table') }}"
     relation: source("bronze", "vendor")
     config:
       unique_key: '"BusinessEntityID"'
