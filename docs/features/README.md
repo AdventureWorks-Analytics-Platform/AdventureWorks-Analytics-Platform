@@ -1,6 +1,6 @@
 # Feature documentation rule
 
-Approved by the project owner on 2026-12-23. It applies to every role.
+Approved by the project owner on 2026-12-23, order of work changed by the owner on 2026-12-24. It applies to every role.
 
 ## Shared names
 
@@ -43,15 +43,16 @@ The approved example of an overview page is `project-overview.md`.
 
 ## Order of work
 
-1. BA writes the Spec, Dev writes the Impact list, and BA writes the overview page with the expected results. They report to the PO.
-2. Bé reads the overview page, adjusts it and approves it. No code before that approval.
-3. QC writes the TCs from the Spec and the Impact list, before Dev writes code.
-4. Dev writes the code. QC runs the TCs and fills in Actual and Result. A failed TC gets a Bug; Dev fixes it and QC runs that TC again.
-5. Reviewer checks the change when the Feature needs a review.
-6. Dev and QC write the Release note and correct the Impact list.
-7. When all Features of the Release, or the Project, are done, BA replaces the expected results on the overview page with the real ones. Bé reads it one last time.
+1. BA writes the overview page with the expected results and reports to the PO.
+2. Bé reads the overview page, adjusts it and says Go. No Spec, Impact list, TC or code before that.
+3. BA writes the Spec from the approved page, then Dev writes the Impact list. Dev, QC and Reviewer critique both, at most 2 rounds.
+4. QC writes the TCs from the Spec and the Impact list, before Dev writes code.
+5. Dev writes the code on its own branch. QC runs the TCs and fills in Actual and Result. A failed TC gets a Bug; Dev fixes it and QC runs that TC again.
+6. Reviewer checks the change when the Feature needs a review.
+7. Dev and QC write the Release note and correct the Impact list. BA replaces the expected results on the overview page with the real ones.
+8. Bé reads the page one last time and says Ship. Only then does the branch go to `main`.
 
-During steps 3 to 6, do not send Bé the agent document to read. Ask only when something changes a lot from the approved page.
+During steps 3 to 7, do not send Bé the agent document to read. Ask only when something changes a lot from the approved page.
 
 A small bug fix needs only the header, one TC that shows the bug and the Release note, and no overview page.
 
