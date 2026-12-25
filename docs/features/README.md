@@ -7,11 +7,11 @@ Approved by the project owner on 2026-12-23, order of work changed by the owner 
 | Name | Meaning |
 |---|---|
 | Bé | The project owner: gives the work and approves it |
-| EMA | Claude in the main chat: splits the work and reports to Bé |
+| ADA | Claude in the main chat: splits the work and reports to Bé |
 | Agent | Claude working in one thread, called by its role: Agent PO, BA, Dev, QC or Reviewer. QC is the role shown as Test on the Board |
 | Board | The Delivery Board page, which shows every Task and its status |
 | Status | To do, Working, Blocked, Review, Failed, Done |
-| Go / Hold / Ship | Bé's commands: continue / stop / approved for the real version |
+| Doit / Hold / Merge | Bé's commands: continue / stop / approved for the real version |
 
 Work is split in this order:
 
@@ -44,13 +44,13 @@ The approved example of an overview page is `project-overview.md`.
 ## Order of work
 
 1. BA writes the overview page with the expected results and reports to the PO.
-2. Bé reads the overview page, adjusts it and says Go. No Spec, Impact list, TC or code before that.
+2. Bé reads the overview page, adjusts it and says Doit. No Spec, Impact list, TC or code before that.
 3. BA writes the Spec from the approved page, then Dev writes the Impact list. Dev, QC and Reviewer critique both, at most 2 rounds.
 4. QC writes the TCs from the Spec and the Impact list, before Dev writes code.
 5. Dev writes the code on its own branch. QC runs the TCs and fills in Actual and Result. A failed TC gets a Bug; Dev fixes it and QC runs that TC again.
 6. Reviewer checks the change when the Feature needs a review.
 7. Dev and QC write the Release note and correct the Impact list. BA replaces the expected results on the overview page with the real ones.
-8. Bé reads the page one last time and says Ship. Only then does the branch go to `main`.
+8. Bé reads the page one last time and says Merge. Only then does the branch go to `main`.
 
 During steps 3 to 7, do not send Bé the agent document to read. Ask only when something changes a lot from the approved page.
 

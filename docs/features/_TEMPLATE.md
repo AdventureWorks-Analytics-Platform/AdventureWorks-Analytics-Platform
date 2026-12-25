@@ -54,9 +54,9 @@ Small bug fix: fill in only the header, section 3 (one TC that shows the bug) an
 |---|---|---|---|---|
 | BUG01 | TC01 | | <commit> | Pass / Fail |
 
-## 4. Release note (Dev and QC, after the TCs have run, before Ship)
+## 4. Release note (Dev and QC, after the TCs have run, before Merge)
 
-- Released: <after Ship: date, Gold version, commit>
+- Released: <after Merge: date, Gold version, commit>
 - Changed: <what is different, one line each>
 - Differs from the spec: <what and why, or "none">
 - Test result: <n Pass, n Fail, n Not run; ids of those not passed. Details stay in section 3>
