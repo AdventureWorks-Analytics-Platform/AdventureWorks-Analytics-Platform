@@ -4,7 +4,7 @@
 - Status: Working
 - Owner-approved scope: 2026-12-26, load Sales.Store, show store names instead of account numbers, one full run on the real warehouse after Merge
 - Commits: none yet
-- Last updated: 2026-12-26, by BA
+- Last updated: 2026-12-26, by Dev (Impact list)
 
 ## 1. Spec (BA, before code)
 
@@ -59,19 +59,35 @@
 
 ## 2. Impact list (Dev, before code; corrected after)
 
+Read from the code at `db4764a`. Nothing has been run on real data yet.
+
 | Area | File or object | Change | Risk | Checked by |
 |---|---|---|---|---|
-| Bronze | | | | |
-| Silver | | | | |
-| Gold | | | | |
-| Tests | | | | |
-| Airflow | | | | |
-| Power BI | | | | |
-| Docs | | | | |
+| Bronze | `sales_bronze_job.py`; new table `bronze.store` | One more `TableSpec`: `Sales.Store`, key and order `BusinessEntityID`. Audit, staging, quarantine, publication and checkpoint are shared code: no change | All columns are copied, as for every table, including the `Demographics` XML. `Person` has the same kind of column and loads today | C9 |
+| Bronze | `bronze_snapshot_gate.py` | `bronze.store` added at the end of `REQUIRED_BRONZE_TARGETS` (16 to 17). The snapshot manifest reads the same list | One more table that can stop the daily run. The end of the list matters: `test_bronze_to_silver_pipeline.py` slices it by position | C9 |
+| Bronze | `sources.yml`, `snapshots/bronze_history.yml`; new table `history.store` | Source and snapshot `store`, with descriptions. The 90-day cleanup finds history tables by itself | Any changed column of a store adds a history row, not only its name | C9, C10 |
+| Silver | `customer_clean.sql` | One row per store (newest load), trimmed name, count per `lower(name)`, joined on `store_id`; name and source as in the Rules | A join on more than one store row would duplicate customers: the existing `unique` test on `customer_id` stops that | C1, C2, C3, C4, C7, C8 |
+| Silver | new `dbt/tests/store_names_are_unique.sql` | Fails if 2 `store_id` share a `customer_name`, ignoring case | It must read `customer_clean` only. The `silver` selector is `cautious`: a test that also reads `bronze.store` is skipped without a warning (seen with `dbt ls`) | C3 |
+| Silver | `silver.yml` | Descriptions of `customer_name` and `customer_name_source` (PERSON, STORE, ACCOUNT) | None | C10 |
+| Gold | `dim_customer.sql` | No code change; new values come from `customer_clean` | Facts, `customer_rfm` and `customer_cohort` do not read the name | C4, C5, C6 |
+| Gold | `gold.yml` | Same two descriptions | None | C10 |
+| Tests | `test_pipeline_end_to_end_integration.py` | `Store` rows in the generated data, `store` in the expected history, cases for C3, C7, C8 | Without `Store` rows every test here that runs Bronze fails | C3, C7, C8, C9 |
+| Tests | `test_phase4a_w2_domain_ownership.py` | `Store` in the expected Sales tables | None | C9 |
+| Airflow | DAG and image | No change; the DAG calls the same commands | The code folder is mounted: update it only when no run is active. A `silver` retry of a Bronze load made before the update is refused (16 targets, 17 required): start again from `bronze` | C9 |
+| Power BI | `Dashboard/SalesPerformance.pbix` | No change on this branch; the owner refreshes after the real run | The Top 20 table shows account numbers until the Refresh | C11 |
+| Docs | `README.md` (4 places), `docs/readme/` `blueprint.svg`, `layers.svg`, `daily-run.svg` | 16 becomes 17, also in the text descriptions of the pictures | A picture and its description can disagree | C10 |
+| Docs | `docs/guide/pipeline.md` (7 counts), `docs/guide/operations.md` | 16 becomes 17; `store` in the Sales job; lookup tables 3 to 4; Silver data tests 68 to 69; a status row for this feature | None | C10 |
+| Docs | `docs/architecture/index.html`, `docs/architecture/preview.png` | 16 becomes 17 in labels, tooltips and lists; `store` in the Bronze list; new screenshot | Hand-edited page: replace only the table counts, "PostgreSQL 16" stays | C10 |
 
-- Must not change: <numbers or objects, with the value before the work>
-- Needs on the PC: <free RAM and disk per heavy step>
-- Undo: <how to go back>
+- Must not change: 109,846,381.42 USD revenue, 19,820 customers, 31,465 orders, 121,317 sales lines; names of 18,484 individuals; 13 Silver and 13 Gold tables; column names; `customer_id` and account number of every customer.
+- Needs on the PC: one heavy step at a time. The last measured real run (2026-12-23) took 89 s for Bronze, 26 s for Silver, 16 s for Gold, with 220 MB of free RAM at the lowest point. The extra 701 rows should add little; not measured. Check free RAM and disk before each step.
+- Undo: revert the merge when no run is active, then run from `bronze`: names go back to account numbers. The previous Gold also stays until the next build. `bronze.store` and `history.store` would remain unused; dropping them deletes data and needs the owner's yes.
+- Points for BA, to settle before the TCs:
+  1. C3: the rule itself adds brackets, so generated source rows can never produce a pair and the build always passes. Proposal: the TC changes `silver.customer_clean` directly to create a pair, then runs the test and expects a failure.
+  2. C4 to C6 on the test database have no "before" there. Proposal: export the "before" values once from the real Gold, read-only, and use them for both runs.
+  3. C9: say where the second run happens. Proposal: test database only; on the real warehouse the approved page covers one run, and the next daily run shows it.
+  4. C10: `docs/features/dbt-docs.md` says "16 of 16", which was true when that feature was tested. Proposal: finished feature files stay as they are, like the old phase notes. Add `docs/architecture/preview.png`, which also shows 16, to the list.
+  5. Not covered: the Sales Performance picture in the README shows the Top 20 table and will be out of date after the Refresh. Proposal: a new picture after C11, from the owner's PDF export.
 
 ## 3. Test cases (QC, before code; Actual and Result after each run)
 
