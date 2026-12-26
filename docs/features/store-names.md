@@ -1,10 +1,10 @@
 # Store names for store customers
 
 - Release: not assigned
-- Status: Working
+- Status: Done
 - Owner-approved scope: 2026-12-26, load Sales.Store, show store names instead of account numbers, one full run on the real warehouse after Merge
 - Commits: ce33e7a (code), 379bbf8 (BUG01); merged to `main` as 76d145d
-- Last updated: 2026-12-26, by QC (results of the Power BI Refresh)
+- Last updated: 2026-12-26, by QC (TC32, all test cases done)
 
 ## 1. Spec (BA, before code)
 
@@ -130,7 +130,7 @@ Shared data and rules for the TCs:
 | TC29 | C6 | real warehouse | After TC23 | As TC21 | As TC21 | Same 20 customers, order and amounts. 1 Brakes and Gears 877,107.1923 | Pass |
 | TC30 | Impact | real warehouse | After TC23 | As TC22 | As TC22 | 121,317 lines; 13 and 13 tables; 0 columns differ; 19,820 of 19,820 the same | Pass |
 | TC31 | C11 | Power BI | After TC29; the approved Top 20 version of the report is on `main`; owner has refreshed | Compare the Top 20 Customers table with Export B and Expected names | 20 rows with names, no plain account number (unless TC24 found blank names); same order and amounts | All 20 rows show the expected store names, no account number; same customers, order and amounts; total 14,542,623.93 and 216 orders as before the Refresh. Data in the saved file is Gold v031 | Pass |
-| TC32 | C11 | cloud | Owner's new PDF export | Open the Sales Performance picture in `README.md` | The rows visible without scrolling (8 of 20) are the first rows of TC31, readable | | Not run |
+| TC32 | C11 | cloud | Owner's new PDF export | Open the Sales Performance picture in `README.md` | The rows visible without scrolling (8 of 20) are the first rows of TC31, readable | The picture on the branch (d78fd23) shows the first 8 names of TC31 in the same order, with the same amounts, readable; no account number; total 216 orders and 14,542,623.93 | Pass |
 
 TC01 to TC12: run by QC on 2026-12-26 at `e848e47`, with generated rows on PostgreSQL 16 (GitHub CI uses 15). TC01 to TC08 ran from a QC script written apart from Dev's tests. `test_airflow_dag.py` is skipped in CI and wherever Airflow is not installed; QC ran it separately with Airflow 3.4.1: 11 passed. The SQL Server tests are skipped on GitHub, because no SQL Server is set up there.
 
@@ -140,7 +140,7 @@ TC23 to TC30: one Airflow run on the real warehouse on 2026-12-26 at `76d145d`, 
 
 TC31: run by QC on 2026-12-26 on the PC, at the owner's request: Refresh, save, PDF export. QC read all 20 rows on screen and read the saved file again.
 
-Not run: TC32 waits for the new picture in `README.md`. The picture is made from that PDF export and QC has checked it: 8 rows, correct names. QC corrected the Expected of TC32: the table scrolls, so no picture can show all 20 rows.
+TC32: run by QC on 2026-12-26 on the picture that `README.md` shows, made from that PDF export. QC corrected the Expected of TC32: the table scrolls, so no picture can show all 20 rows.
 
 Search for TC10, run from the repo root:
 
@@ -169,7 +169,7 @@ Points on the spec, none blocks the code (all settled in section 1 by BA, 2026-1
   - New dbt test `store_names_are_unique` stops a build in which two stores show the same name.
   - Docs, pictures and the data catalogue say 17 and explain the three name sources.
 - Differs from the spec: none
-- Test result: 31 Pass, 0 Fail, 1 Not run (TC32, until the new picture is in the README). BUG01, a sentence in the architecture page, is fixed and checked
+- Test result: 32 Pass, 0 Fail, 0 Not run. BUG01, a sentence in the architecture page, is fixed and checked
 - Affected: the Top 20 Customers table shows store names after a Refresh. The daily run also stops if `Sales.Store` cannot be loaded.
 - Known limits: a dbt test that also reads a Bronze source is skipped by the `silver` selector. 4 stores (8 accounts) show the account number in brackets.
-- Next: the new Sales Performance picture in the README.
+- Next: nothing left.
