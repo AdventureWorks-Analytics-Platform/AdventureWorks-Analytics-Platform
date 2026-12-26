@@ -16,7 +16,7 @@ Sales run from May 2011 to June 2014. Figures checked on 2026-12-23. The order c
 
 | Page | Shows |
 |---|---|
-| Sales Performance | Revenue, orders, average order value; by month, salesperson and territory; top 10 products and top customers |
+| Sales Performance | Revenue, orders, average order value; by month, salesperson and territory; top 10 products and top 20 customers by revenue |
 | Customers | Customer segments (RFM) with their revenue; new and returning customers by month; retention |
 | Inventory & Production | Stock units, value, stock-outs and low stock by location; scrap, late work orders and production days |
 | Category & Channel | Revenue by category (drill down to subcategory), by channel, and the two crossed |
