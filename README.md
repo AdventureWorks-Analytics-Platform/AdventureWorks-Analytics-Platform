@@ -18,7 +18,7 @@ AdventureWorks is Microsoft's sample bicycle company, so every figure here is sa
 
 | Question | Answer in the data | Report page |
 |---|---|---|
-| How much was sold? | $109.85M in 31,466 orders | Sales Performance |
+| How much was sold? | $109.85M in 31,465 orders | Sales Performance |
 | Which category and channel bring in the most? | Bikes are 86% of revenue; resellers 73%, online 27% | Category & Channel |
 | Do customers come back? | In the 3rd month after the first order, 79.4% of stores buy again, 2.4% of individuals | Customers |
 | Which vendors matter, and whose goods are rejected? | $63.8M bought from 86 vendors; the top 5 are 24.6%; about 3 in 100 received units are rejected | Purchasing |
