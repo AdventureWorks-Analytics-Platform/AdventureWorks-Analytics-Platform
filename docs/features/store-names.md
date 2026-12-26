@@ -3,7 +3,7 @@
 - Release: not assigned
 - Status: Working
 - Owner-approved scope: 2026-12-26, load Sales.Store, show store names instead of account numbers, one full run on the real warehouse after Merge
-- Commits: none yet
+- Commits: ce33e7a (code), 379bbf8 (BUG01); branch `feat/store-names`, not merged yet
 - Last updated: 2026-12-26, by QC (results of the run on the PC)
 
 ## 1. Spec (BA, before code)
