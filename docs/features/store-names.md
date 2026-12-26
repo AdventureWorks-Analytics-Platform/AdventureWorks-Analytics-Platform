@@ -4,7 +4,7 @@
 - Status: Working
 - Owner-approved scope: 2026-12-26, load Sales.Store, show store names instead of account numbers, one full run on the real warehouse after Merge
 - Commits: none yet
-- Last updated: 2026-12-26, by QC (Test cases)
+- Last updated: 2026-12-26, by QC (cloud test results)
 
 ## 1. Spec (BA, before code)
 
@@ -99,18 +99,18 @@ Shared data and rules for the TCs:
 
 | TC | Criterion | Where | Precondition | Steps | Expected | Actual | Result |
 |---|---|---|---|---|---|---|---|
-| TC01 | C7 | cloud | Fixture S | 1. Full run<br>2. Read `customer_name`, `customer_name_source` of customers 4, 5, 10 in `silver.customer_clean` and `gold.dim_customer` | Run `SUCCESS`. 4: `AW4`, 5: `AW5` (not the contact person `F5 L5`), 10: `AW10`; all `ACCOUNT`. Two blank names are not a shared name | | Not run |
-| TC02 | C8 | cloud | Fixture S, after TC01 | Read customers 1, 6 and 9 | 1 and 9 (same store): both `Alpha Bikes`, no brackets, no outer spaces. 6: `Solo` (not `F6 L6`). All `STORE` | | Not run |
-| TC03 | C3 | cloud | Fixture S, after TC01 | 1. Read customers 2, 3 and 11<br>2. `dbt build --selector silver`<br>3. `dbt ls --selector silver --resource-type test` | 2: `Twin Shop (AW2)`, 3: `twin shop (AW3)`, 11: `Twin Shop (AW11)`; all `STORE`. `store_names_are_unique` is in the build output as passed, not skipped. 69 tests listed | | Not run |
-| TC04 | C3 | cloud | Fixture S, after TC03 | 1. In `silver.customer_clean` only, set the name of customer 6 to `ALPHA BIKES`<br>2. `dbt test --select store_names_are_unique`<br>3. Rebuild Silver, run the test again | Step 2 fails (exit code 1) and names this test. Step 3 passes | | Not run |
-| TC05 | C2 | cloud | Fixture S, after TC04 | 1. Add an older copy of the `bronze.store` row 906, named `Alpha Bikes`, `_load_date` 2000-01-01<br>2. Rebuild Silver | Build passes. 11 customers, one row each. 6 is still `Solo`; 1 and 9 still have no brackets: an old name does not count as shared | | Not run |
-| TC06 | C4 | cloud | Fixture S, after TC01 | Read customers 7 and 8 | `F7 L7` and `F8 L8`, `INDIVIDUAL`, `PERSON` | | Not run |
-| TC07 | C9 | cloud | Empty database, Fixture S | 1. Full run, count Bronze targets, `bronze.store`, `history.store`<br>2. Same run again<br>3. Rename store 906 to `Solo Two`, run again | 1: 17 targets `SUCCESS`; 6 rows in `bronze.store` and in `history.store`. 2: `history.store` still 6, 0 closed. 3: 7 rows, 1 closed; customer 6 is `Solo Two` | | Not run |
-| TC08 | C9 | cloud | A successful run exists | 1. Run with the `Sales.Store` read raising an error<br>2. `BronzeSnapshotGate` with no `bronze.store` result, then with status `FAILED`<br>3. `silver` retry of a snapshot that has only the 16 old targets | 1: run `FAILED` before Silver; `silver.customer_clean` and `gold` keep the snapshot of the good run. 2: both `FAILED`, message names `bronze.store`. 3: refused with `target set does not match required targets`; a new run from `bronze` passes | | Not run |
-| TC09 | Impact | cloud | Branch code | 1. The unit, quality, dbt-parse and PostgreSQL integration commands of `ci.yml`<br>2. `git diff --stat origin/main` and a read of the diff | 1: all pass, 0 failed. Expected values in the existing tests change only by the added `store`. 2: no change under `Dashboard/` and in `dim_customer.sql`; no export, password, PC name or private link | | Not run |
-| TC10 | C10 | cloud | Docs changed | 1. Run the search under this table<br>2. Read the hits of `grep -rnw 16` in `README.md`, `docs/readme`, `docs/guide`<br>3. Read `docs/guide` on lookup tables and Silver tests | 1: 0 hits (38 before the change). 2: no hit is a table, target or snapshot count. 3: 4 lookup tables, `store` in the Sales job, 69 Silver data tests | | Not run |
-| TC11 | C10 | cloud | Docs changed | Open `blueprint.svg`, `layers.svg`, `daily-run.svg`, `preview.png` and the architecture page | Each shows 17 and no cut or overlapping text; `store` is in the page's Bronze list; picture, description and `README` alt text give the same number; `PostgreSQL 16` is unchanged | | Not run |
-| TC12 | C10 | cloud | dbt files changed | Build the catalogue with the commands of `pages.yml`, read `manifest.json` | 17 of 17 sources, 17 of 17 snapshots and 26 of 26 models have a description. `customer_name_source` explains PERSON, STORE and ACCOUNT in Silver and Gold | | Not run |
+| TC01 | C7 | cloud | Fixture S | 1. Full run<br>2. Read `customer_name`, `customer_name_source` of customers 4, 5, 10 in `silver.customer_clean` and `gold.dim_customer` | Run `SUCCESS`. 4: `AW4`, 5: `AW5` (not the contact person `F5 L5`), 10: `AW10`; all `ACCOUNT`. Two blank names are not a shared name | Run `SUCCESS`. 4 `AW4`, 5 `AW5`, 10 `AW10`, all `ACCOUNT`, in Silver and Gold | Pass |
+| TC02 | C8 | cloud | Fixture S, after TC01 | Read customers 1, 6 and 9 | 1 and 9 (same store): both `Alpha Bikes`, no brackets, no outer spaces. 6: `Solo` (not `F6 L6`). All `STORE` | 1 and 9 `Alpha Bikes`, 6 `Solo`, all `STORE`, in Silver and Gold | Pass |
+| TC03 | C3 | cloud | Fixture S, after TC01 | 1. Read customers 2, 3 and 11<br>2. `dbt build --selector silver`<br>3. `dbt ls --selector silver --resource-type test` | 2: `Twin Shop (AW2)`, 3: `twin shop (AW3)`, 11: `Twin Shop (AW11)`; all `STORE`. `store_names_are_unique` is in the build output as passed, not skipped. 69 tests listed | 2 `Twin Shop (AW2)`, 3 `twin shop (AW3)`, 11 `Twin Shop (AW11)`, all `STORE`. Build: 99 passed, 0 skipped, this test among them. 69 tests listed | Pass |
+| TC04 | C3 | cloud | Fixture S, after TC03 | 1. In `silver.customer_clean` only, set the name of customer 6 to `ALPHA BIKES`<br>2. `dbt test --select store_names_are_unique`<br>3. Rebuild Silver, run the test again | Step 2 fails (exit code 1) and names this test. Step 3 passes | Step 2: exit code 1, `FAIL 1 store_names_are_unique`. Step 3: passed, names as before | Pass |
+| TC05 | C2 | cloud | Fixture S, after TC04 | 1. Add an older copy of the `bronze.store` row 906, named `Alpha Bikes`, `_load_date` 2000-01-01<br>2. Rebuild Silver | Build passes. 11 customers, one row each. 6 is still `Solo`; 1 and 9 still have no brackets: an old name does not count as shared | Build passed; 11 rows, 11 customers; all names as before, 6 `Solo`, 1 and 9 without brackets | Pass |
+| TC06 | C4 | cloud | Fixture S, after TC01 | Read customers 7 and 8 | `F7 L7` and `F8 L8`, `INDIVIDUAL`, `PERSON` | `F7 L7`, `F8 L8`, `INDIVIDUAL`, `PERSON`, in Silver and Gold | Pass |
+| TC07 | C9 | cloud | Empty database, Fixture S | 1. Full run, count Bronze targets, `bronze.store`, `history.store`<br>2. Same run again<br>3. Rename store 906 to `Solo Two`, run again | 1: 17 targets `SUCCESS`; 6 rows in `bronze.store` and in `history.store`. 2: `history.store` still 6, 0 closed. 3: 7 rows, 1 closed; customer 6 is `Solo Two` | 1: 17 `SUCCESS`, 6 and 6 rows. 2: 6 rows, 0 closed. 3: 7 rows, 1 closed, 6 is `Solo Two` | Pass |
+| TC08 | C9 | cloud | A successful run exists | 1. Run with the `Sales.Store` read raising an error<br>2. `BronzeSnapshotGate` with no `bronze.store` result, then with status `FAILED`<br>3. `silver` retry of a snapshot that has only the 16 old targets | 1: run `FAILED` before Silver; `silver.customer_clean` and `gold` keep the snapshot of the good run. 2: both `FAILED`, message names `bronze.store`. 3: refused with `target set does not match required targets`; a new run from `bronze` passes | 1: `FAILED` at `bronze`, Silver not started, Silver and Gold v001 keep the good snapshot. 2: both `FAILED`, both name `bronze.store`. 3: refused with that message; new run `SUCCESS` | Pass |
+| TC09 | Impact | cloud | Branch code | 1. The unit, quality, dbt-parse and PostgreSQL integration commands of `ci.yml`<br>2. `git diff --stat origin/main` and a read of the diff | 1: all pass, 0 failed. Expected values in the existing tests change only by the added `store`. 2: no change under `Dashboard/` and in `dim_customer.sql`; no export, password, PC name or private link | 1: unit 190, PostgreSQL 40 + 12 passed, 0 failed; black, flake8, mypy, dbt parse clean; GitHub CI on `e848e47` green. 2: as expected | Pass |
+| TC10 | C10 | cloud | Docs changed | 1. Run the search under this table<br>2. Read the hits of `grep -rnw 16` in `README.md`, `docs/readme`, `docs/guide`<br>3. Read `docs/guide` on lookup tables and Silver tests | 1: 0 hits (38 before the change). 2: no hit is a table, target or snapshot count. 3: 4 lookup tables, `store` in the Sales job, 69 Silver data tests | 1: 0 hits. 2: one hit, a date (`2011-04-16`). 3: four lookup tables, `store` in the Sales job, 69 | Pass |
+| TC11 | C10 | cloud | Docs changed | Open `blueprint.svg`, `layers.svg`, `daily-run.svg`, `preview.png` and the architecture page | Each shows 17 and no cut or overlapping text; `store` is in the page's Bronze list; picture, description and `README` alt text give the same number; `PostgreSQL 16` is unchanged | All as expected. A sentence outside this list is wrong: BUG01 | Pass |
+| TC12 | C10 | cloud | dbt files changed | Build the catalogue with the commands of `pages.yml`, read `manifest.json` | 17 of 17 sources, 17 of 17 snapshots and 26 of 26 models have a description. `customer_name_source` explains PERSON, STORE and ACCOUNT in Silver and Gold | 17 of 17, 17 of 17, 26 of 26; the three name sources are explained in both tables | Pass |
 | TC13 | C9 | test database | Export B and S made; empty test database; branch in a separate worktree | One full run from the real SQL Server | `SUCCESS`, 17 Bronze tables. Rows in `bronze.store` = `history.store` = Export S (701 expected) | | Not run |
 | TC14 | C9 | test database | After TC13, no source change | Second full run | `SUCCESS`. `history.store`: 0 rows added, 0 closed | | Not run |
 | TC15 | C1 | test database | After TC14 | Count store accounts by `customer_name_source` | `STORE` 1,336 of 1,336. If Export S has blank names: 1,336 minus their accounts, the rest `ACCOUNT`, and the number goes to the owner | | Not run |
@@ -132,7 +132,9 @@ Shared data and rules for the TCs:
 | TC31 | C11 | Power BI | After TC29; the approved Top 20 version of the report is on `main`; owner has refreshed | Compare the Top 20 Customers table with Export B and Expected names | 20 rows with names, no plain account number (unless TC24 found blank names); same order and amounts | | Not run |
 | TC32 | C11 | cloud | Owner's new PDF export | Open the Sales Performance picture in `README.md` | Shows the same 20 names as TC31, readable | | Not run |
 
-Not run: TC01 to TC12 wait for the code, TC13 to TC22 for the run on the PC, TC23 to TC32 for Merge.
+TC01 to TC12: run by QC on 2026-12-26 at `e848e47`, with generated rows on PostgreSQL 16 (GitHub CI uses 15). TC01 to TC08 ran from a QC script written apart from Dev's tests. `test_airflow_dag.py` is skipped in CI and wherever Airflow is not installed; QC ran it separately with Airflow 3.4.1: 11 passed. The SQL Server tests are skipped on GitHub, because no SQL Server is set up there.
+
+Not run: TC13 to TC22 wait for the run on the PC, TC23 to TC32 for Merge.
 
 Search for TC10, run from the repo root:
 
@@ -150,7 +152,7 @@ Points on the spec, none blocks the code (all settled in section 1 by BA, 2026-1
 
 | Bug | Failed TC | What is wrong | Fixed in | Retest |
 |---|---|---|---|---|
-| none yet | | | | |
+| BUG01 | none (seen in TC11, not in its Expected) | `docs/architecture/index.html`, dbt Table Impact: "13 Silver outputs: one per Bronze input, except person, product_category and product_subcategory". `store` has no Silver table either, so it belongs in that list | | |
 
 ## 4. Release note (Dev and QC, after the TCs have run, before Merge)
 
