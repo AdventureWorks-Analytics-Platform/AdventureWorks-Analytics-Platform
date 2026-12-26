@@ -12,6 +12,32 @@ In addition to the Bronze, Silver, and Gold layers, the system includes a **shar
 
 [![Architecture diagram](docs/architecture/preview.png)](https://adventureworks-analytics-platform.github.io/AdventureWorks-Analytics-Platform/)
 
+## What the report answers
+
+AdventureWorks is Microsoft's sample bicycle company, so every figure here is sample data (sales from 2011-05 to 2014-06). Figures checked on 2026-12-23.
+
+| Question | Answer in the data | Report page |
+|---|---|---|
+| How much was sold? | $109.85M in 31,466 orders | Sales Performance |
+| Which category and channel bring in the most? | Bikes are 86% of revenue; resellers 73%, online 27% | Category & Channel |
+| Do customers come back? | In the 3rd month after the first order, 79.4% of stores buy again, 2.4% of individuals | Customers |
+| Which vendors matter, and whose goods are rejected? | $63.8M bought from 86 vendors; the top 5 are 24.6%; about 3 in 100 received units are rejected | Purchasing |
+
+## Recently added (December 2026)
+
+| Addition | What changed | Details |
+|---|---|---|
+| dbt for Silver and Gold | Replaces the Python Silver and Gold; row history, tests and a safe Gold swap | [How dbt fits in](#how-dbt-and-airflow-fit-in-a-short-guide-for-learners) |
+| Daily run with Airflow | 09:00 every day, one task per layer, so a failed layer is retried alone | [Scheduling with Airflow](#scheduling-with-airflow) |
+| Email alert | Sent when a run fails or never happens | [Email alerts](#email-alerts) |
+| Customer segments and retention | `customer_rfm`, `customer_cohort` | [Gold](#phase-4d--gold-safe-analytical-layer-star-schema) |
+| Inventory and production | `fact_inventory`, `fact_production` | [Gold](#phase-4d--gold-safe-analytical-layer-star-schema) |
+| Category, channel and purchasing | New columns in `dim_product` and `fact_sales`; `dim_vendor`, `fact_purchasing` | [Gold](#phase-4d--gold-safe-analytical-layer-star-schema) |
+| Four new report pages | The report grew from 1 page to 5 | [Dashboard](#dashboard) |
+| Faster runs | A full run went from 578 s to 241 s on the same PC (measured 2026-12-23) | [Bronze](#phase-4b--bronze-controlled-landing-zone) |
+| Automatic cleanup | Run-audit rows and closed row history older than 90 days are deleted | [Shared infrastructure](#shared-infrastructure-srcsharedingestion) |
+| Data catalogue | Every table and column described, on GitHub Pages | [Open it](https://adventureworks-analytics-platform.github.io/AdventureWorks-Analytics-Platform/dbt/) |
+
 ---
 
 ## Tech Stack
@@ -20,12 +46,12 @@ In addition to the Bronze, Silver, and Gold layers, the system includes a **shar
 |---|---|
 | Language | Python 3.11 |
 | Source DB | SQL Server + AdventureWorks2012 |
-| Warehouse | PostgreSQL 5432 |
+| Warehouse | PostgreSQL 15 (port 5432) |
 | ORM / DB | SQLAlchemy 2.0, pyodbc, psycopg2 |
-| Data processing | Pandas, NumPy, PyArrow |
+| Data processing | Pandas, NumPy |
 | Configuration | pydantic-settings |
 | Testing | pytest, pytest-cov |
-| Code quality | Black, Flake8, MyPy, pylint, isort |
+| Code quality | Black, Flake8, MyPy (checked in CI); pylint, isort (local use) |
 | SQL transformations | dbt Core 1.11.17, dbt-postgres 1.11.0 |
 | Orchestration | Apache Airflow 3.4.1 (Docker, daily DAG with one task per layer) |
 | Alerts | Healthchecks.io (email when the daily run fails or does not happen) |
@@ -196,7 +222,7 @@ Bronze receives raw data from SQL Server AdventureWorks2012 through four domain 
 | `ProductionBronzeJob` | `product`, `product_category`, `product_subcategory`, `location`, `product_inventory`, `work_order`, `scrap_reason` |
 | `PurchasingBronzeJob` | `purchase_order_header`, `purchase_order_detail`, `vendor` |
 
-Each table is read in batches using a stable ordering key. Data passes through per-run/load staging, receives lineage metadata, records audit/checkpoint information, quarantines rejected rows, and retries transient failures. Data is published to Bronze only after all staging data passes validation. If a failure occurs, reconciliation and deterministic identity identify what has already been committed without blindly appending duplicates.
+Each table is read in batches using a stable ordering key and written with PostgreSQL `COPY`. Data passes through per-run/load staging, receives lineage metadata, records audit/checkpoint information, quarantines rejected rows (by default a single one stops the load, see `quarantine_service.py` [below](#shared-infrastructure-srcsharedingestion)), and retries transient failures. Data is published to Bronze only after all staging data passes validation. If a failure occurs, reconciliation and deterministic identity identify what has already been committed without blindly appending duplicates.
 
 ### Phase 4C — Silver: Raw Data → Analytical Source
 
@@ -323,7 +349,9 @@ Dashboard/                       # Power BI report (.pbix) and preview image
 .github/workflows/               # CI, and the GitHub Pages site (architecture page + data catalogue)
 docker-compose.yml               # Local PostgreSQL warehouse
 docker-compose.airflow.yml       # Airflow and its own PostgreSQL
+docker-compose.integration.yml   # Throwaway PostgreSQL for the integration tests
 requirements.txt                 # Python dependencies
+requirements-dbt.txt             # dbt, installed in its own .venv-dbt
 ```
 
 ## Workflow overview
@@ -371,10 +399,13 @@ This is a collection of reusable services injected into every domain job. Each s
 |---|---|
 | `audit_service.py` | Records complete pipeline run history in PostgreSQL: every run, table, and batch has its own record. If the pipeline crashes, its exact progress is known. |
 | `staging_manager.py` | New data is not written directly to the production table. It is written to a staging table first and swapped into place only after all validation passes. |
-| `quarantine_service.py` | A bad row (for example, a failed type cast or missing primary key) does not fail the whole batch. It is stored separately in `bronze.rejected_records` with the failure reason for later review. |
-| `checkpoint_manager.py` | Records the last successfully committed batch. If the pipeline is interrupted, the next run skips completed batches and resumes from where it stopped. |
-| `retry_policy.py` | Automatically retries up to 3 times with increasing delays for transient errors (such as intermittent database connections or timeouts) instead of failing immediately. |
+| `quarantine_service.py` | A bad row (for example, a failed type cast or missing primary key) is stored separately in `bronze.rejected_records` with the failure reason for later review. The table load fails once rejected rows exceed `BRONZE_REJECTED_THRESHOLD`; the default is 0, so set it higher to let a run continue without the bad rows. |
+| `checkpoint_manager.py` | Records the last successfully committed batch. The Bronze job can resume a given load from there (`resume_load_ids`, from code only). A normal run, including an Airflow retry, starts a new load instead. |
+| `retry_policy.py` | Tries up to 3 times in total, with increasing delays, for transient errors (such as intermittent database connections or timeouts) instead of failing immediately. |
 | `postgres_publish_service.py` | Publishes Bronze by swapping staging data into the production table in one transaction, and records which snapshot Silver holds (`silver.silver_current_pointer`). |
+| `postgres_writer_lease.py` | Lets only one pipeline write to the warehouse at a time. The lease lasts 15 minutes and is renewed in the background while a run works. |
+| `postgres_snapshot_manifest.py` | Records which Bronze loads belong to each `snapshot_id`, so Silver can be rerun without reading SQL Server again. |
+| `postgres_reconciliation_service.py` | After an interrupted write, checks whether the batch was really committed before trying again. |
 | `dbt_jobs.py` | Runs dbt for Silver and Gold, records every run in `bronze.dbt_candidate_validation`, and stops on any failed model or test. |
 | `postgres_dbt_gold.py` | Picks `gold_a` or `gold_b` for the next build and publishes it only if it is the tested build of this snapshot. |
 | `postgres_gold_publish_service.py` | Moves the `gold.*` views, the current pointer and the publication audit to a new Gold build in one transaction, under the writer lease. |
@@ -416,11 +447,11 @@ python -m src.app.cli --stage gold --source-snapshot-id <snapshot_id>
 | Status | Meaning | Exit code |
 |---|---|---|
 | `SUCCESS` | The entire pipeline completed with no rejected rows | `0` |
-| `SUCCESS_WITH_REJECTIONS` | The pipeline completed, but some rows were quarantined (invalid data was isolated without failing the pipeline) | `0` |
-| `PARTIAL_SUCCESS` | Some stages completed and others were skipped | `2` |
+| `SUCCESS_WITH_REJECTIONS` | The pipeline completed, but some rows were quarantined (no more than `BRONZE_REJECTED_THRESHOLD` per table) | `0` |
+| `PARTIAL_SUCCESS` | Reserved: the CLI maps it, but the pipeline does not return it today | `2` |
 | `FAILED` | A stage failed and the pipeline stopped | `1` |
 
-> Exit code `0` is returned for both `SUCCESS` and `SUCCESS_WITH_REJECTIONS` because rejected rows are expected (source data can contain errors) and do not indicate a system failure. CI/CD scripts use the exit code to decide whether to continue. If writing the report fails (for example, because the disk is full or permission is denied), the exit code will be non-zero even if the pipeline itself succeeded.
+> Exit code `0` is returned for both `SUCCESS` and `SUCCESS_WITH_REJECTIONS` because rejected rows within the limit you set are accepted (source data can contain errors). CI/CD scripts use the exit code to decide whether to continue. If writing the report fails (for example, because the disk is full or permission is denied), the exit code will be non-zero even if the pipeline itself succeeded.
 
 ---
 
@@ -506,7 +537,7 @@ Unit tests verify:
 python -m pytest -q
 ```
 
-Tests marked `@pytest.mark.integration` connect to the databases, read and write data, and verify end-to-end behavior. CI runs this test lane only when the database prerequisites are available.
+Tests marked `@pytest.mark.integration` connect to the databases, read and write data, and verify end-to-end behavior. CI always runs the PostgreSQL tests in a throwaway container (`docker-compose.integration.yml`); it runs the SQL Server tests only when a SQL Server is configured for the repository.
 
 **44 test files** cover: architecture contracts; Bronze (extraction, staging, audit, quarantine, retry, checkpoint, publication, resume); Silver (dbt models, tests, row history, gating); and Gold (dbt build, tests, swap, publication, constraints, retry, reruns, publication preservation); and the Airflow DAG.
 
@@ -525,11 +556,13 @@ Tests marked `@pytest.mark.integration` connect to the databases, read and write
 | Phase 4E | CLI + focused delivery tests | ✅ Done |
 | Category and channel | `product_category`, `product_subcategory`, `is_online_order` in Gold and in the report | ✅ Done |
 | Purchasing | 3 Bronze and 3 Silver tables, `dim_vendor`, `fact_purchasing`, report page | ✅ Done |
+| Customer segments | `customer_rfm` (RFM scores, segment, historical CLV), Customers page | ✅ Done |
+| Inventory and production | 4 Bronze and 4 Silver tables, `dim_location`, `fact_inventory`, `fact_production`, report page | ✅ Done |
 | Customer retention | `customer_cohort`, new / returning / retained customer charts | ✅ Done |
-| Operations | Email alert, cleanup of old run-audit rows, one Airflow task per layer | ✅ Done; the split DAG has passed a manual run, its first 09:00 run is still to come |
+| Operations | Email alert, cleanup of old run-audit rows, one Airflow task per layer | ✅ Done; the split DAG has run on the real warehouse |
 | Data catalogue | dbt docs on GitHub Pages, all 26 models described | ✅ Done |
 
-**Latest CI results (2026-12-24, commit `79bdfa5`):** 190 offline tests and 51 PostgreSQL integration tests passed. CI skips the 9 Airflow DAG tests, which need Airflow; run them in the container (see [Scheduling with Airflow](#scheduling-with-airflow)).
+**Latest CI results (2026-12-25, commit `0082ece`):** 190 offline tests and 51 PostgreSQL integration tests passed. CI skips the 9 Airflow DAG tests, which need Airflow; run them in the container (see [Scheduling with Airflow](#scheduling-with-airflow)).
 
 ---
 
@@ -539,11 +572,13 @@ The dashboard is the final data consumption layer. It reads the tested `gold.*` 
 
 | Page | Shows |
 |---|---|
-| Sales Performance | Revenue, orders and top products (image below) |
-| Category & Channel | Sales by product category, online and reseller |
-| Customers | RFM segments; new, returning and retained customers |
-| Inventory & Production | Stock levels and production |
-| Purchasing | Spend and rejected quantity by vendor |
+| Sales Performance | Revenue, orders, average order value; by month, salesperson and territory; top 10 products and top customers |
+| Customers | RFM segments with their revenue; new and returning customers by month; retention by months since the first order |
+| Inventory & Production | Stock units, value, stock-outs and low stock by location; scrap, late work orders and production days by scrap reason |
+| Category & Channel | Revenue by category (drill down to subcategory), by channel, and the two crossed |
+| Purchasing | Purchase cost by month, top 10 vendors by cost and by rejection rate, share of the top 5 vendors |
+
+The image shows the first page as it was in September 2026. Since then its top 10 products are ranked by revenue, and the other four pages were added.
 
 ![Sales Performance Dashboard](Dashboard/SalesPerformanceDashboard.png)
 
