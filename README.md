@@ -25,7 +25,13 @@ Sales run from May 2011 to June 2014. Figures checked on 2026-12-23. The order c
 ![Sales Performance page](Dashboard/SalesPerformanceDashboard.png)
 
 <details>
-<summary>Picture of the Purchasing page</summary>
+<summary>Pictures of the other four pages</summary>
+
+![Customers page](Dashboard/CustomersDashboard.png)
+
+![Inventory & Production page](Dashboard/InventoryProductionDashboard.png)
+
+![Category & Channel page](Dashboard/CategoryChannelDashboard.png)
 
 ![Purchasing page](Dashboard/PurchasingDashboard.png)
 
