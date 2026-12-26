@@ -20,6 +20,7 @@ REQUIRED_BRONZE_TARGETS = (
     "bronze.purchase_order_header",
     "bronze.purchase_order_detail",
     "bronze.vendor",
+    "bronze.store",
 )
 
 

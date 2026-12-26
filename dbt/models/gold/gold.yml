@@ -285,11 +285,11 @@ models:
       - name: account_number
         description: Account number given by the source system.
       - name: customer_name
-        description: Full name for an individual, account number for a store.
+        description: 'Full name for an individual, store name for a store. The account number in brackets follows a name shared by several stores.'
       - name: customer_type
         description: INDIVIDUAL when there is a person and no store, otherwise STORE.
       - name: customer_name_source
-        description: 'Where customer_name comes from: PERSON (full name) or ACCOUNT (account number).'
+        description: 'Where customer_name comes from: PERSON (full name), STORE (store name) or ACCOUNT (account number, when the store has no name).'
       - name: created_at
         description: "{{ doc('created_at') }}"
       - name: gold_version

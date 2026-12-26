@@ -178,7 +178,7 @@ Tests marked `@pytest.mark.integration` connect to the databases, read and write
 
 **44 test files** cover: architecture contracts; Bronze (extraction, staging, audit, quarantine, retry, checkpoint, publication, resume); Silver (dbt models, tests, row history, gating); and Gold (dbt build, tests, swap, publication, constraints, retry, reruns, publication preservation); and the Airflow DAG.
 
-**dbt tests** run inside every `dbt build`: 68 data tests with Silver, 28 data tests and 1 unit test with Gold.
+**dbt tests** run inside every `dbt build`: 69 data tests with Silver, 28 data tests and 1 unit test with Gold.
 
 ---
 
@@ -188,7 +188,7 @@ Tests marked `@pytest.mark.integration` connect to the databases, read and write
 |---|---|---|
 | Phase 4A | Foundation: injectable services, pydantic-settings, TableSpec, result model | ✅ Done |
 | Phase 4B | Bronze runtime: audit, quarantine, staging, retry/reconciliation, atomic publication | ✅ Done |
-| Phase 4C | Silver with dbt: 16 history snapshots, 13 models, 68 data tests, snapshot pointer | ✅ Done |
+| Phase 4C | Silver with dbt: 17 history snapshots, 13 models, 69 data tests, snapshot pointer | ✅ Done |
 | Phase 4D | Gold with dbt: 13 models, 28 data tests and 1 unit test, build aside in gold_a/gold_b, atomic view swap | ✅ Done |
 | Phase 4E | CLI + focused delivery tests | ✅ Done |
 | Category and channel | `product_category`, `product_subcategory`, `is_online_order` in Gold and in the report | ✅ Done |
@@ -198,5 +198,6 @@ Tests marked `@pytest.mark.integration` connect to the databases, read and write
 | Customer retention | `customer_cohort`, new / returning / retained customer charts | ✅ Done |
 | Operations | Email alert, cleanup of old run-audit rows, one Airflow task per layer | ✅ Done; the split DAG has run on the real warehouse |
 | Data catalogue | dbt docs on GitHub Pages, all 26 models described | ✅ Done |
+| Store names | `store` in Bronze, store name instead of the account number in `dim_customer` | Built; the run on the real warehouse is still to do |
 
 **Latest CI results (2026-12-25, commit `0082ece`):** 190 offline tests and 51 PostgreSQL integration tests passed. CI skips the 9 Airflow DAG tests, which need Airflow; run them in the container (see [Scheduling with Airflow](#scheduling-with-airflow)).

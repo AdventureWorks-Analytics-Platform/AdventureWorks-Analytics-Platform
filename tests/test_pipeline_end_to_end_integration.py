@@ -48,6 +48,7 @@ ROWS = {
         }
         for i in range(1, 9)
     ],
+    "Store": [{"BusinessEntityID": 900 + i, "Name": f"Store {i}"} for i in range(1, 7)],
     "SalesTerritory": [
         {"TerritoryID": 1, "Name": "West", "CountryRegionCode": "US", "Group": "NA"}
     ],
@@ -289,6 +290,7 @@ def test_dbt_history_stores_only_real_changes(settings, monkeypatch):
         "sales_person": (1, 0),
         "sales_territory": (1, 0),
         "scrap_reason": (1, 0),
+        "store": (6, 0),
         "vendor": (2, 0),
         "work_order": (3, 0),
     }
@@ -336,6 +338,80 @@ def test_dbt_silver_keeps_the_latest_row_and_fails_on_bad_data(settings, monkeyp
     assert failed.returncode == 1
     assert "not_blank_customer_clean_customer_name" in failed.stdout
     assert "not_blank_product_clean_product_category" in failed.stdout
+
+
+@needs_dbt
+def test_dbt_store_customers_show_a_name_of_their_own(settings, monkeypatch):
+    monkeypatch.setattr(SalesExtractor, "iter_table_batches", _fake_batches)
+    # Customer 9 is a second account of store 901; customer 5 has no store row.
+    more = [
+        {
+            **ROWS["Customer"][0],
+            "CustomerID": i,
+            "StoreID": s,
+            "AccountNumber": f"AW{i}",
+        }
+        for i, s in ((9, 901), (10, 907), (11, 902))
+    ]
+    monkeypatch.setitem(ROWS, "Customer", [*ROWS["Customer"], *more])
+    stores = {
+        901: " Alpha Bikes ",
+        902: "Twin Shop",
+        903: "twin shop ",
+        904: "   ",
+        906: "Solo",
+        907: None,
+    }
+    monkeypatch.setitem(
+        ROWS,
+        "Store",
+        [{"BusinessEntityID": i, "Name": name} for i, name in stores.items()],
+    )
+    expected = [
+        (1, "Alpha Bikes", "STORE"),
+        (2, "Twin Shop (AW2)", "STORE"),
+        (3, "twin shop (AW3)", "STORE"),
+        (4, "AW4", "ACCOUNT"),
+        (5, "AW5", "ACCOUNT"),
+        (6, "Solo", "STORE"),
+        (7, "F7 L7", "PERSON"),
+        (8, "F8 L8", "PERSON"),
+        (9, "Alpha Bikes", "STORE"),
+        (10, "AW10", "ACCOUNT"),
+        (11, "Twin Shop (AW11)", "STORE"),
+    ]
+
+    def names(pg, table):
+        return pg.fetch_results(
+            "SELECT customer_id, customer_name, customer_name_source "
+            f"FROM {table} ORDER BY 1"
+        )
+
+    run = _run(settings)
+    assert run["status"] == "SUCCESS", run
+    with PostgreSQLConnector(settings=settings) as pg:
+        assert names(pg, "silver.customer_clean") == expected
+        assert names(pg, "gold.dim_customer") == expected
+        # The rule never makes such a pair, so the dbt test is shown one here.
+        pg.execute_query(
+            "UPDATE silver.customer_clean SET customer_name = 'ALPHA BIKES' "
+            "WHERE customer_id = 6"
+        )
+        # An older name of a store must not count as shared.
+        pg.execute_query(
+            "INSERT INTO bronze.store SELECT * FROM bronze.store "
+            'WHERE "BusinessEntityID" = 906;'
+            "UPDATE bronze.store SET \"Name\" = 'Alpha Bikes', "
+            "_load_date = '2000-01-01' WHERE ctid = (SELECT max(ctid) FROM bronze.store)"
+        )
+    failed = _dbt(settings, "test", "--select", "store_names_are_unique")
+    assert failed.returncode == 1 and "store_names_are_unique" in failed.stdout
+
+    built = _dbt(settings, "build", "--selector", "silver")
+    assert built.returncode == 0, built.stdout
+    assert "PASS store_names_are_unique" in built.stdout
+    with PostgreSQLConnector(settings=settings) as pg:
+        assert names(pg, "silver.customer_clean") == expected
 
 
 @needs_dbt

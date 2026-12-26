@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 668" role="img" aria-labelledby="t d" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif">
 <title id="t">The layers of the platform</title>
-<desc id="d">From bottom to top: SQL Server source, Bronze raw copy (16 tables), Silver cleaned (13 tables), Gold ready for questions (13 tables), Power BI report (5 pages).</desc>
+<desc id="d">From bottom to top: SQL Server source, Bronze raw copy (17 tables), Silver cleaned (13 tables), Gold ready for questions (13 tables), Power BI report (5 pages).</desc>
 <rect x="0" y="0" width="720" height="668" rx="14" fill="#ffffff" />
 <text x="36" y="48" font-size="24" fill="#585b66" font-weight="400" text-anchor="start">Read from the bottom up</text>
 <path d="M170 532L310 590L170 648L30 590Z" fill="#17181c"/>
@@ -23,7 +23,7 @@
 <text x="340" y="370" font-size="23" fill="#17181c" font-weight="600" text-anchor="start">13 tables</text>
 <text x="340" y="398" font-size="22" fill="#585b66" font-weight="400" text-anchor="start">Cleaned and standardized</text>
 <text x="340" y="452" font-size="30" fill="#17181c" font-weight="700" text-anchor="start">Bronze</text>
-<text x="340" y="482" font-size="23" fill="#17181c" font-weight="600" text-anchor="start">16 tables</text>
+<text x="340" y="482" font-size="23" fill="#17181c" font-weight="600" text-anchor="start">17 tables</text>
 <text x="340" y="510" font-size="22" fill="#585b66" font-weight="400" text-anchor="start">Raw copy, plus run records</text>
 <text x="340" y="564" font-size="30" fill="#17181c" font-weight="700" text-anchor="start">SQL Server</text>
 <text x="340" y="594" font-size="23" fill="#17181c" font-weight="600" text-anchor="start">AdventureWorks2012</text>

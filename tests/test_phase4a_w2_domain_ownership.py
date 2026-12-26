@@ -62,6 +62,7 @@ def test_each_domain_owns_only_its_tables():
         "Customer",
         "SalesTerritory",
         "SalesPerson",
+        "Store",
     ]
     assert [spec.source_table for spec in PRODUCTION_TABLE_SPECS] == [
         "Product",
