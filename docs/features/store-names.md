@@ -42,20 +42,20 @@
   - Missing name falls back to the account number - one bad name must not block the daily run - rejected: a failing test. The number of missing names is reported to the owner under C1.
 - Limits on running:
   - Test on the PC in a separate worktree and against the test database: Airflow mounts the main code folder, so a branch checked out there would be used by the 09:00 run.
-  - The real warehouse runs only after the owner says Merge. Save the "before" values first (all customer names, total revenue, customer and order counts, Top 20): Gold keeps only 1 previous version.
+  - The real warehouse runs only after the owner says Merge. "Before" values: export them once from the real Gold, read-only, before the test on the PC (`customer_id`, name, name source and revenue of every customer; total revenue, customer and order counts; Top 20). Both runs are compared with this export. Just before the real run, check that Gold still matches it; if not, export again, because Gold keeps only 1 previous version. Keep the export out of git.
   - If the real run fails, run again only after the writer lease is released and the data is confirmed intact.
-- Done when (C1 to C6 on the test database with real source data before Merge, and again on the real warehouse after the run):
+- Done when (C1 to C6 on the test database with real source data before Merge, and again on the real warehouse after the run; "before" always means the export above):
   - C1: 1,336 of 1,336 store accounts have `customer_name_source = 'STORE'`. If the real source has stores without a name, the expected number is 1,336 minus their accounts, and the owner is told how many.
   - C2: 100% of the store names equal the real `Sales.Store.Name`, compared by store id, ignoring outer spaces and the account number in brackets. 0 differences.
-  - C3: 0 pairs of different `store_id` have the same `customer_name`, ignoring case. The automatic test passes on the real data and fails on test data with such a pair. Expected from the sample: 2 shared names, 4 stores with an account number in brackets.
+  - C3: 0 pairs of different `store_id` have the same `customer_name`, ignoring case. The automatic test passes on the real data. To show that it can fail: on the test database only, change `silver.customer_clean` directly so that two stores have the same name, run the test alone and expect a failure, then rebuild Silver. Source rows cannot show this, because the rule adds the account number. Expected from the sample: 2 shared names, 4 stores with an account number in brackets.
   - C4: 18,484 of 18,484 individuals have the same `customer_name` and `customer_name_source` as before.
   - C5: total revenue is 109,846,381.42 USD, with 19,820 customers and 31,465 orders, all as before.
   - C6: the Top 20 customers by revenue have the same `customer_id`, order and amounts as before. Expected from the sample: first Brakes and Gears (AW00029818, 877,107 USD), second Excellent Riding Supplies (AW00029715, 853,849 USD).
   - C7: with test data, a store account with no store row and one with a blank store name both show the account number and `ACCOUNT`, and the build passes.
   - C8: with test data, two accounts of one store with a name nobody else uses both show the plain name, without brackets.
-  - C9: a full run loads 17 Bronze tables; `bronze.store` and `history.store` each have as many rows as `Sales.Store` (701 expected) after the first run, and a second run with no source change adds 0 rows to `history.store`. If `bronze.store` is missing or failed, Silver does not start.
-  - C10: no document still gives 16 as the number of source tables, Bronze tables or history snapshots (README and its pictures, `docs/guide`, architecture page), and the data catalogue describes `store` and the three name sources. Old phase notes in `docs/ToDoCheckList` stay as they are.
-  - C11: after Merge, the real run and the owner's Refresh, the Top 20 Customers table shows names, in the same order and with the same amounts as before.
+  - C9: a full run loads 17 Bronze tables; `bronze.store` and `history.store` each have as many rows as `Sales.Store` (701 expected) after the first run. A second run with no source change adds 0 rows to `history.store`: test database only, because the approval covers one run on the real warehouse. If `bronze.store` is missing or failed, Silver does not start.
+  - C10: no document still gives 16 as the number of source tables, Bronze tables or history snapshots (README and its pictures, `docs/guide`, `docs/architecture/index.html` and `preview.png`), and the data catalogue describes `store` and the three name sources. Records of finished work stay as they are: `docs/ToDoCheckList` and the files of finished features, such as `docs/features/dbt-docs.md`.
+  - C11: after Merge, the real run and the owner's Refresh, the Top 20 Customers table shows names, in the same order and with the same amounts as before. The Sales Performance picture in the README is then replaced from the owner's new PDF export.
 
 ## 2. Impact list (Dev, before code; corrected after)
 
@@ -77,17 +77,13 @@ Read from the code at `db4764a`. Nothing has been run on real data yet.
 | Power BI | `Dashboard/SalesPerformance.pbix` | No change on this branch; the owner refreshes after the real run | The Top 20 table shows account numbers until the Refresh | C11 |
 | Docs | `README.md` (4 places), `docs/readme/` `blueprint.svg`, `layers.svg`, `daily-run.svg` | 16 becomes 17, also in the text descriptions of the pictures | A picture and its description can disagree | C10 |
 | Docs | `docs/guide/pipeline.md` (7 counts), `docs/guide/operations.md` | 16 becomes 17; `store` in the Sales job; lookup tables 3 to 4; Silver data tests 68 to 69; a status row for this feature | None | C10 |
+| Docs | `Dashboard/SalesPerformanceDashboard.png` | New picture from the owner's PDF export, after the Refresh | Shows account numbers until then | C11 |
 | Docs | `docs/architecture/index.html`, `docs/architecture/preview.png` | 16 becomes 17 in labels, tooltips and lists; `store` in the Bronze list; new screenshot | Hand-edited page: replace only the table counts, "PostgreSQL 16" stays | C10 |
 
 - Must not change: 109,846,381.42 USD revenue, 19,820 customers, 31,465 orders, 121,317 sales lines; names of 18,484 individuals; 13 Silver and 13 Gold tables; column names; `customer_id` and account number of every customer.
 - Needs on the PC: one heavy step at a time. The last measured real run (2026-12-23) took 89 s for Bronze, 26 s for Silver, 16 s for Gold, with 220 MB of free RAM at the lowest point. The extra 701 rows should add little; not measured. Check free RAM and disk before each step.
 - Undo: revert the merge when no run is active, then run from `bronze`: names go back to account numbers. The previous Gold also stays until the next build. `bronze.store` and `history.store` would remain unused; dropping them deletes data and needs the owner's yes.
-- Points for BA, to settle before the TCs:
-  1. C3: the rule itself adds brackets, so generated source rows can never produce a pair and the build always passes. Proposal: the TC changes `silver.customer_clean` directly to create a pair, then runs the test and expects a failure.
-  2. C4 to C6 on the test database have no "before" there. Proposal: export the "before" values once from the real Gold, read-only, and use them for both runs.
-  3. C9: say where the second run happens. Proposal: test database only; on the real warehouse the approved page covers one run, and the next daily run shows it.
-  4. C10: `docs/features/dbt-docs.md` says "16 of 16", which was true when that feature was tested. Proposal: finished feature files stay as they are, like the old phase notes. Add `docs/architecture/preview.png`, which also shows 16, to the list.
-  5. Not covered: the Sales Performance picture in the README shows the Top 20 table and will be out of date after the Refresh. Proposal: a new picture after C11, from the owner's PDF export.
+- Points raised for BA: all 5 accepted on 2026-12-26 and written into C3, C4 to C6 ("Limits on running"), C9, C10 and C11.
 
 ## 3. Test cases (QC, before code; Actual and Result after each run)
 
