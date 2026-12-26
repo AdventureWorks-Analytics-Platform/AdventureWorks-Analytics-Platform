@@ -6983,7 +6983,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <ul>
           <li>17 Bronze inputs (bronze.*): sales_order_header, sales_order_detail, customer, sales_territory, sales_person, store, product, product_category, product_subcategory, person, location, product_inventory, work_order, scrap_reason, purchase_order_header, purchase_order_detail, vendor</li>
           <li>17 history snapshots (history.*): one per Bronze input, with the same names</li>
-          <li>13 Silver outputs (silver.*_clean): one per Bronze input, except person, product_category and product_subcategory, which only add names and categories</li>
+          <li>13 Silver outputs (silver.*_clean): one per Bronze input, except person, store, product_category and product_subcategory, which only add names and categories</li>
           <li>13 Gold candidates (gold_a / gold_b): dim_date, dim_customer, dim_product, dim_territory, dim_salesperson, dim_location, dim_vendor, fact_sales, fact_inventory, fact_production, fact_purchasing, customer_rfm, customer_cohort</li>
           <li>Meaning of every table and column: <a href="https://adventureworks-analytics-platform.github.io/AdventureWorks-Analytics-Platform/dbt/" style="color:inherit">data catalogue</a></li>
           <li>Control tables: bronze.dbt_candidate_validation, silver.silver_current_pointer, gold.gold_current_pointer, gold.gold_publication_audit; consumers read gold.* views</li>
