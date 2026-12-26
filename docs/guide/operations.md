@@ -198,6 +198,6 @@ Tests marked `@pytest.mark.integration` connect to the databases, read and write
 | Customer retention | `customer_cohort`, new / returning / retained customer charts | ✅ Done |
 | Operations | Email alert, cleanup of old run-audit rows, one Airflow task per layer | ✅ Done; the split DAG has run on the real warehouse |
 | Data catalogue | dbt docs on GitHub Pages, all 26 models described | ✅ Done |
-| Store names | `store` in Bronze, store name instead of the account number in `dim_customer` | Built; the run on the real warehouse is still to do |
+| Store names | `store` in Bronze, store name instead of the account number in `dim_customer` | ✅ Done; run on the real warehouse 2026-12-26 |
 
-**Latest CI results (2026-12-25, commit `0082ece`):** 190 offline tests and 51 PostgreSQL integration tests passed. CI skips the 9 Airflow DAG tests, which need Airflow; run them in the container (see [Scheduling with Airflow](#scheduling-with-airflow)).
+**Latest CI results (2026-12-26, commit `76d145d`):** 190 offline tests and 52 PostgreSQL integration tests passed. CI skips the 9 Airflow DAG tests, which need Airflow; run them in the container (see [Scheduling with Airflow](#scheduling-with-airflow)).

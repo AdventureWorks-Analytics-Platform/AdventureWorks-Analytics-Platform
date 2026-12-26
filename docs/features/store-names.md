@@ -1,10 +1,10 @@
 # Store names for store customers
 
 - Release: not assigned
-- Status: Working
+- Status: Done
 - Owner-approved scope: 2026-12-26, load Sales.Store, show store names instead of account numbers, one full run on the real warehouse after Merge
-- Commits: ce33e7a (code), 379bbf8 (BUG01); branch `feat/store-names`, not merged yet
-- Last updated: 2026-12-26, by QC (results of the run on the PC)
+- Commits: ce33e7a (code), 379bbf8 (BUG01); merged to `main` as 76d145d
+- Last updated: 2026-12-26, by QC (TC32, all test cases done)
 
 ## 1. Spec (BA, before code)
 
@@ -121,22 +121,26 @@ Shared data and rules for the TCs:
 | TC20 | C5 | test database | After TC14 | Total revenue, customers in `dim_customer`, distinct orders in `fact_sales` | 109,846,381.42; 19,820; 31,465; equal to Export B | 109,846,381.4250; 19,820; 31,465; equal to Export B | Pass |
 | TC21 | C6 | test database | After TC14 | Top 20 by revenue, then `customer_id`, against Export B | Same 20 `customer_id`, order and amounts to the cent. From the sample: 1 Brakes and Gears (AW00029818, 877,107), 2 Excellent Riding Supplies (AW00029715, 853,849) | Same 20 customers, order and amounts. 1 Brakes and Gears 877,107.1923; 2 Excellent Riding Supplies 853,849.1795 | Pass |
 | TC22 | Impact | test database | After TC14 | Compare sales lines, tables, columns, and each customer's account number, type and `store_id` with Export B | 121,317 lines; 13 Silver and 13 Gold tables; same column names; 19,820 of 19,820 customers the same | 121,317 lines; 13 and 13 tables; 0 columns differ; 19,820 of 19,820 the same | Pass |
-| TC23 | C9 | real warehouse | Merge said; Export B still matches Gold; no run active | One full run, then the counts of TC13 | As TC13. New Gold version in use, the one before it kept. Writer lease released | | Not run |
-| TC24 | C1 | real warehouse | After TC23 | As TC15 | As TC15 | | Not run |
-| TC25 | C2 | real warehouse | After TC23 | As TC16 | As TC16 | | Not run |
-| TC26 | C3 | real warehouse | After TC23 | As TC17, read only | As TC17 | | Not run |
-| TC27 | C4 | real warehouse | After TC23 | As TC19 | As TC19 | | Not run |
-| TC28 | C5 | real warehouse | After TC23 | As TC20 | As TC20 | | Not run |
-| TC29 | C6 | real warehouse | After TC23 | As TC21 | As TC21 | | Not run |
-| TC30 | Impact | real warehouse | After TC23 | As TC22 | As TC22 | | Not run |
-| TC31 | C11 | Power BI | After TC29; the approved Top 20 version of the report is on `main`; owner has refreshed | Compare the Top 20 Customers table with Export B and Expected names | 20 rows with names, no plain account number (unless TC24 found blank names); same order and amounts | | Not run |
-| TC32 | C11 | cloud | Owner's new PDF export | Open the Sales Performance picture in `README.md` | Shows the same 20 names as TC31, readable | | Not run |
+| TC23 | C9 | real warehouse | Merge said; Export B still matches Gold; no run active | One full run, then the counts of TC13 | As TC13. New Gold version in use, the one before it kept. Writer lease released | `SUCCESS`, 113 s, every task at the first try; 17 of 17 tables; `bronze.store` 701, `history.store` 701, 0 closed, Export S 701. Gold v031 in use, v030 kept; no lease held | Pass |
+| TC24 | C1 | real warehouse | After TC23 | As TC15 | As TC15 | `STORE` 1,336 of 1,336 | Pass |
+| TC25 | C2 | real warehouse | After TC23 | As TC16 | As TC16 | 1,336 compared, 0 differences | Pass |
+| TC26 | C3 | real warehouse | After TC23 | As TC17, read only | As TC17 | 1: passed, one of 69 of 69 Silver tests. 2: 0. 3: 2 names, the same 8 accounts as in TC17 | Pass |
+| TC27 | C4 | real warehouse | After TC23 | As TC19 | As TC19 | 18,484 of 18,484 the same | Pass |
+| TC28 | C5 | real warehouse | After TC23 | As TC20 | As TC20 | 109,846,381.4250; 19,820; 31,465; equal to Export B | Pass |
+| TC29 | C6 | real warehouse | After TC23 | As TC21 | As TC21 | Same 20 customers, order and amounts. 1 Brakes and Gears 877,107.1923 | Pass |
+| TC30 | Impact | real warehouse | After TC23 | As TC22 | As TC22 | 121,317 lines; 13 and 13 tables; 0 columns differ; 19,820 of 19,820 the same | Pass |
+| TC31 | C11 | Power BI | After TC29; the approved Top 20 version of the report is on `main`; owner has refreshed | Compare the Top 20 Customers table with Export B and Expected names | 20 rows with names, no plain account number (unless TC24 found blank names); same order and amounts | All 20 rows show the expected store names, no account number; same customers, order and amounts; total 14,542,623.93 and 216 orders as before the Refresh. Data in the saved file is Gold v031 | Pass |
+| TC32 | C11 | cloud | Owner's new PDF export | Open the Sales Performance picture in `README.md` | The rows visible without scrolling (8 of 20) are the first rows of TC31, readable | The picture on the branch (d78fd23) shows the first 8 names of TC31 in the same order, with the same amounts, readable; no account number; total 216 orders and 14,542,623.93 | Pass |
 
 TC01 to TC12: run by QC on 2026-12-26 at `e848e47`, with generated rows on PostgreSQL 16 (GitHub CI uses 15). TC01 to TC08 ran from a QC script written apart from Dev's tests. `test_airflow_dag.py` is skipped in CI and wherever Airflow is not installed; QC ran it separately with Airflow 3.4.1: 11 passed. The SQL Server tests are skipped on GitHub, because no SQL Server is set up there.
 
 TC13 to TC22: run by Dev on 2026-12-26 at `379bbf8` (same code as `e848e47`), with real source data on a PostgreSQL 15 test database; judged by QC from Dev's recorded figures and measuring script. QC did not run them again and did not see the raw output; the test database is gone. QC read the script: it compares every customer with Export B and S, and its own name rule gives the right names on Fixture S. TC17 step 1 rests on the count: the two runs recorded totals, not test names, but TC03 lists 69 Silver tests with `store_names_are_unique` among them, the dbt files are unchanged since, and a skipped test would count as failed.
 
-Not run: TC23 to TC32 wait for Merge.
+TC23 to TC30: one Airflow run on the real warehouse on 2026-12-26 at `76d145d`, measured read-only by Dev's script; judged by QC from the recorded figures. Before the run, Gold v030 was equal to Export B. QC did not run anything again and did not see the raw output.
+
+TC31: run by QC on 2026-12-26 on the PC, at the owner's request: Refresh, save, PDF export. QC read all 20 rows on screen and read the saved file again.
+
+TC32: run by QC on 2026-12-26 on the picture that `README.md` shows, made from that PDF export. QC corrected the Expected of TC32: the table scrolls, so no picture can show all 20 rows.
 
 Search for TC10, run from the repo root:
 
@@ -158,14 +162,14 @@ Points on the spec, none blocks the code (all settled in section 1 by BA, 2026-1
 
 ## 4. Release note (Dev and QC, after the TCs have run, before Merge)
 
-- Released: <after Merge: date, Gold version, commit>
+- Released: 2026-12-26, Gold v031, commit 76d145d. One Airflow run on the real warehouse: every task at the first try, 113 s, lowest free RAM 289 MB
 - Changed:
   - `Sales.Store` is loaded into `bronze.store`, with its row history in `history.store`: 17 source tables.
   - Store customers show the store name in `silver.customer_clean` and `gold.dim_customer`; the account number is added in brackets only when stores share a name.
   - New dbt test `store_names_are_unique` stops a build in which two stores show the same name.
   - Docs, pictures and the data catalogue say 17 and explain the three name sources.
 - Differs from the spec: none
-- Test result: 22 Pass, 0 Fail, 10 Not run (TC23 to TC32, after Merge). BUG01, a sentence in the architecture page, is fixed and checked
+- Test result: 32 Pass, 0 Fail, 0 Not run. BUG01, a sentence in the architecture page, is fixed and checked
 - Affected: the Top 20 Customers table shows store names after a Refresh. The daily run also stops if `Sales.Store` cannot be loaded.
-- Known limits: not yet run on the real warehouse. A dbt test that also reads a Bronze source is skipped by the `silver` selector. 4 stores (8 accounts) show the account number in brackets.
-- Next: after Merge, the real run (TC23 to TC30), the Refresh, then a new Sales Performance picture for the README.
+- Known limits: a dbt test that also reads a Bronze source is skipped by the `silver` selector. 4 stores (8 accounts) show the account number in brackets.
+- Next: nothing left.
