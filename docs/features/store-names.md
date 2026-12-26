@@ -61,7 +61,7 @@
 
 ## 2. Impact list (Dev, before code; corrected after)
 
-Corrected after the code was written on 2026-12-26. Nothing has been run on real data yet.
+Corrected after the code was written and run with real source data on the test database, 2026-12-26.
 
 | Area | File or object | Change | Risk | Checked by |
 |---|---|---|---|---|
@@ -83,7 +83,7 @@ Corrected after the code was written on 2026-12-26. Nothing has been run on real
 | Docs | `docs/architecture/index.html`, `docs/architecture/preview.png` | 16 becomes 17 in labels, tooltips and lists; `store` in the Bronze list; new screenshot | Hand-edited page: replace only the table counts, "PostgreSQL 16" stays | C10 |
 
 - Must not change: 109,846,381.42 USD revenue, 19,820 customers, 31,465 orders, 121,317 sales lines; names of 18,484 individuals; 13 Silver and 13 Gold tables; column names; `customer_id` and account number of every customer.
-- Needs on the PC: one heavy step at a time. The last measured real run (2026-12-23) took 89 s for Bronze, 26 s for Silver, 16 s for Gold, with 220 MB of free RAM at the lowest point. The extra 701 rows should add little; not measured. Check free RAM and disk before each step.
+- Needs on the PC: one heavy step at a time. The last measured real run (2026-12-23) took 89 s for Bronze, 26 s for Silver, 16 s for Gold, with 220 MB of free RAM at the lowest point. With `store`, 2 full runs on the test database took 63 s and 90 s, lowest free RAM 417 MB with Docker and Airflow on. Check free RAM and disk before each step.
 - Undo: revert the merge when no run is active, then run from `bronze`: names go back to account numbers. The previous Gold also stays until the next build. `bronze.store` and `history.store` would remain unused; dropping them deletes data and needs the owner's yes.
 - Points raised for BA: all 5 accepted on 2026-12-26 and written into C3, C4 to C6 ("Limits on running"), C9, C10 and C11.
 
@@ -157,9 +157,13 @@ Points on the spec, none blocks the code (all settled in section 1 by BA, 2026-1
 ## 4. Release note (Dev and QC, after the TCs have run, before Merge)
 
 - Released: <after Merge: date, Gold version, commit>
-- Changed: <what is different, one line each>
-- Differs from the spec: <what and why, or "none">
+- Changed:
+  - `Sales.Store` is loaded into `bronze.store`, with its row history in `history.store`: 17 source tables.
+  - Store customers show the store name in `silver.customer_clean` and `gold.dim_customer`; the account number is added in brackets only when stores share a name.
+  - New dbt test `store_names_are_unique` stops a build in which two stores show the same name.
+  - Docs, pictures and the data catalogue say 17 and explain the three name sources.
+- Differs from the spec: none
 - Test result: <n Pass, n Fail, n Not run; ids of those not passed. Details stay in section 3>
-- Affected: <who or what behaves differently now>
-- Known limits: <not measured, not done, traps for the next agent>
-- Next: <follow-up work, or "none">
+- Affected: the Top 20 Customers table shows store names after a Refresh. The daily run also stops if `Sales.Store` cannot be loaded.
+- Known limits: not yet run on the real warehouse. A dbt test that also reads a Bronze source is skipped by the `silver` selector. 4 stores (8 accounts) show the account number in brackets.
+- Next: after Merge, the real run (TC23 to TC30), the Refresh, then a new Sales Performance picture for the README.
