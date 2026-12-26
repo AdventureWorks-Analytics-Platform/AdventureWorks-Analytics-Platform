@@ -42,18 +42,20 @@
   - Missing name falls back to the account number - one bad name must not block the daily run - rejected: a failing test. The number of missing names is reported to the owner under C1.
 - Limits on running:
   - Test on the PC in a separate worktree and against the test database: Airflow mounts the main code folder, so a branch checked out there would be used by the 09:00 run.
-  - The real warehouse runs only after the owner says Merge. "Before" values: export them once from the real Gold, read-only, before the test on the PC (`customer_id`, name, name source and revenue of every customer; total revenue, customer and order counts; Top 20). Both runs are compared with this export. Just before the real run, check that Gold still matches it; if not, export again, because Gold keeps only 1 previous version. Keep the export out of git.
-  - If the real run fails, run again only after the writer lease is released and the data is confirmed intact.
+  - The real warehouse runs only after the owner says Merge. "Before" values: export them once from the real Gold, read-only, before the test on the PC (for every customer: `customer_id`, account number, type, `store_id`, name, name source and revenue; totals: revenue, customers, orders, sales lines; Top 20; table and column names of `silver` and `gold`). Both runs are compared with this export. Just before the real run, check that Gold still matches it; if not, export again, because Gold keeps only 1 previous version. Keep the export out of git.
+  - Time of the real run: Airflow uses the new code as soon as the main code folder on the PC is updated, not when `main` changes on GitHub. So update the folder and do the checked run in one sitting, after that day's 09:00 run has ended (retries included) and early enough to finish the checks before 08:00 the next day. Update the folder only when no Airflow run is active. If there is not enough time, leave the folder on the old code until the next day.
+  - If a 09:00 run with the new code still comes first, it counts as the one approved run: check it against the "before" export and do not start another.
+  - If the real run fails, run again only after the writer lease is released and the data is confirmed intact. If it is not fixed before 08:00, put the folder back on the previous version, so that the 09:00 run uses the old code.
 - Done when (C1 to C6 on the test database with real source data before Merge, and again on the real warehouse after the run; "before" always means the export above):
   - C1: 1,336 of 1,336 store accounts have `customer_name_source = 'STORE'`. If the real source has stores without a name, the expected number is 1,336 minus their accounts, and the owner is told how many.
-  - C2: 100% of the store names equal the real `Sales.Store.Name`, compared by store id, ignoring outer spaces and the account number in brackets. 0 differences.
+  - C2: 100% of the store names equal the real `Sales.Store.Name`, compared by store id, ignoring outer spaces. Where the Rules add an account number, the full `customer_name` is compared too, so brackets with another customer's number, or on the wrong store, are a difference. 0 differences.
   - C3: 0 pairs of different `store_id` have the same `customer_name`, ignoring case. The automatic test passes on the real data. To show that it can fail: on the test database only, change `silver.customer_clean` directly so that two stores have the same name, run the test alone and expect a failure, then rebuild Silver. Source rows cannot show this, because the rule adds the account number. Expected from the sample: 2 shared names, 4 stores with an account number in brackets.
   - C4: 18,484 of 18,484 individuals have the same `customer_name` and `customer_name_source` as before.
   - C5: total revenue is 109,846,381.42 USD, with 19,820 customers and 31,465 orders, all as before.
-  - C6: the Top 20 customers by revenue have the same `customer_id`, order and amounts as before. Expected from the sample: first Brakes and Gears (AW00029818, 877,107 USD), second Excellent Riding Supplies (AW00029715, 853,849 USD).
+  - C6: the Top 20 customers by revenue, highest first and equal amounts by lowest `customer_id`, have the same `customer_id`, order and amounts as before. Expected from the sample: first Brakes and Gears (AW00029818, 877,107 USD), second Excellent Riding Supplies (AW00029715, 853,849 USD).
   - C7: with test data, a store account with no store row and one with a blank store name both show the account number and `ACCOUNT`, and the build passes.
   - C8: with test data, two accounts of one store with a name nobody else uses both show the plain name, without brackets.
-  - C9: a full run loads 17 Bronze tables; `bronze.store` and `history.store` each have as many rows as `Sales.Store` (701 expected) after the first run. A second run with no source change adds 0 rows to `history.store`: test database only, because the approval covers one run on the real warehouse. If `bronze.store` is missing or failed, Silver does not start.
+  - C9: a full run loads 17 Bronze tables; `bronze.store` and `history.store` each have as many rows as `Sales.Store` (701 expected) after the first run. A second run with no source change adds 0 rows to `history.store`: test database only, because the approval covers one run on the real warehouse. If `bronze.store` is missing or failed, Silver does not start: proven with generated data only, never by causing a failure on the real warehouse.
   - C10: no document still gives 16 as the number of source tables, Bronze tables or history snapshots (README and its pictures, `docs/guide`, `docs/architecture/index.html` and `preview.png`), and the data catalogue describes `store` and the three name sources. Records of finished work stay as they are: `docs/ToDoCheckList` and the files of finished features, such as `docs/features/dbt-docs.md`.
   - C11: after Merge, the real run and the owner's Refresh, the Top 20 Customers table shows names, in the same order and with the same amounts as before. The Sales Performance picture in the README is then replaced from the owner's new PDF export.
 
@@ -138,7 +140,7 @@ Search for TC10, run from the repo root:
 grep -rnoiE '\b(16|sixteen)( [A-Za-z]+){0,2} (tables?|targets?|snapshots?|sources?|results|pass)\b|\ball (16|sixteen)\b' README.md docs/readme docs/guide docs/architecture/index.html
 ```
 
-Points on the spec, none blocks the code:
+Points on the spec, none blocks the code (all settled in section 1 by BA, 2026-12-26):
 
 - "Before" export: the Spec's list has no account number, sales line count or table and column names, so the "Must not change" line could not be checked. Export B adds them. BA to update "Limits on running".
 - C2 ignores the brackets, so it alone would accept brackets on the wrong store. TC16 checks the full name.
