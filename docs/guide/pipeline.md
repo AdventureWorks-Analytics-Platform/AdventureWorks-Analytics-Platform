@@ -54,7 +54,7 @@ Bronze receives raw data from SQL Server AdventureWorks2012 through four domain 
 
 | Domain Job | Bronze targets |
 |---|---|
-| `SalesBronzeIngestionJob` | `sales_order_header`, `sales_order_detail`, `customer`, `sales_territory`, `sales_person` |
+| `SalesBronzeIngestionJob` | `sales_order_header`, `sales_order_detail`, `customer`, `sales_territory`, `sales_person`, `store` |
 | `PersonBronzeJob` | `person` |
 | `ProductionBronzeJob` | `product`, `product_category`, `product_subcategory`, `location`, `product_inventory`, `work_order`, `scrap_reason` |
 | `PurchasingBronzeJob` | `purchase_order_header`, `purchase_order_detail`, `vendor` |
@@ -63,16 +63,16 @@ Each table is read in batches using a stable ordering key and written with Postg
 
 ### Phase 4C — Silver: Raw Data → Analytical Source
 
-Before Silver runs, `BronzeSnapshotGate` checks that all 16 required Bronze results exist, completed with an accepted status, were published, include run/load identities, and belong to the pipeline's expected `snapshot_id`. This prevents Silver from starting with a missing or failed Bronze target, or with a result explicitly tagged to a different pipeline snapshot.
+Before Silver runs, `BronzeSnapshotGate` checks that all 17 required Bronze results exist, completed with an accepted status, were published, include run/load identities, and belong to the pipeline's expected `snapshot_id`. This prevents Silver from starting with a missing or failed Bronze target, or with a result explicitly tagged to a different pipeline snapshot.
 
-The `snapshot_id` groups the outputs of one pipeline execution; it is not a SQL Server transaction snapshot. The gate does not freeze the source database or guarantee that all 16 extracts observed the exact same point in time.
+The `snapshot_id` groups the outputs of one pipeline execution; it is not a SQL Server transaction snapshot. The gate does not freeze the source database or guarantee that all 17 extracts observed the exact same point in time.
 
 Silver is built by dbt (`dbt/models/silver`), in one `dbt build --selector silver`:
 
-1. 16 snapshots (`dbt/snapshots/bronze_history.yml`) record every changed Bronze row in the `history` schema, using the row hash `_record_hash`. A row that stopped being valid keeps its `dbt_valid_to`; rows not valid for more than 90 days are deleted after each successful full or Gold run.
+1. 17 snapshots (`dbt/snapshots/bronze_history.yml`) record every changed Bronze row in the `history` schema, using the row hash `_record_hash`. A row that stopped being valid keeps its `dbt_valid_to`; rows not valid for more than 90 days are deleted after each successful full or Gold run.
 2. 13 models rebuild the Silver tables in place, one row per key (the latest load wins), followed by tests (keys, nulls, blank names, relationships).
 
-Bronze has 16 targets, but Silver publishes 13 tables: it is an analytical layer, not a one-to-one copy of Bronze. Three Bronze tables are only lookups: `bronze.person` adds names to individual customers and salespeople, and `bronze.product_subcategory` and `bronze.product_category` add the category columns to `product_clean`.
+Bronze has 17 targets, but Silver publishes 13 tables: it is an analytical layer, not a one-to-one copy of Bronze. Four Bronze tables are only lookups: `bronze.person` adds names to individual customers and salespeople, `bronze.store` adds names to store customers (with the account number in brackets when several stores share a name), and `bronze.product_subcategory` and `bronze.product_category` add the category columns to `product_clean`.
 
 **Output — 13 clean tables:**
 
@@ -141,7 +141,7 @@ main.py                          # Application entry point
            │    ├─→ PersonBronzeJob         # Extract person
            │    ├─→ ProductionBronzeJob     # Extract 7 Production tables
            │    ├─→ PurchasingBronzeJob     # Extract 3 Purchasing tables
-           │    ├─→ BronzeSnapshotGate      # Validate 16 Bronze tables share snapshot_id
+           │    ├─→ BronzeSnapshotGate      # Validate 17 Bronze tables share snapshot_id
            │    └─→ DbtSilverJob            # dbt: history snapshots + 13 Silver tables + tests
            ├─→ DbtGoldJob                  # dbt: star schema in gold_a/gold_b + tests, then swap
            └─→ PostgresRunCleanup          # Delete old history and run-audit rows + leftover Bronze staging
@@ -179,7 +179,7 @@ scripts/
 └── warehouse/                   # PostgreSQL schema, DDL, Gold validation scripts
 
 airflow/                         # Airflow image, start script and the daily DAG
-dbt/                             # dbt project: 16 snapshots, 13 Silver and 13 Gold models, tests
+dbt/                             # dbt project: 17 snapshots, 13 Silver and 13 Gold models, tests
 tests/                           # 44 test files — contract, unit, integration
 docs/                            # Architecture page, feature documents, execution evidence
 Dashboard/                       # Power BI report (.pbix) and preview image
@@ -210,7 +210,7 @@ flowchart TD
     F --> G2[PersonBronzeJob]
     F --> G3[ProductionBronzeJob]
     F --> G4[PurchasingBronzeJob]
-    G1 --> H[Merge 16 Bronze results]
+    G1 --> H[Merge 17 Bronze results]
     G2 --> H
     G3 --> H
     G4 --> H

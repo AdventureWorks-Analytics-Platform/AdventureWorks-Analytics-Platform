@@ -59,7 +59,7 @@
 
 ## 2. Impact list (Dev, before code; corrected after)
 
-Read from the code at `db4764a`. Nothing has been run on real data yet.
+Corrected after the code was written on 2026-12-26. Nothing has been run on real data yet.
 
 | Area | File or object | Change | Risk | Checked by |
 |---|---|---|---|---|
@@ -71,7 +71,7 @@ Read from the code at `db4764a`. Nothing has been run on real data yet.
 | Silver | `silver.yml` | Descriptions of `customer_name` and `customer_name_source` (PERSON, STORE, ACCOUNT) | None | C10 |
 | Gold | `dim_customer.sql` | No code change; new values come from `customer_clean` | Facts, `customer_rfm` and `customer_cohort` do not read the name | C4, C5, C6 |
 | Gold | `gold.yml` | Same two descriptions | None | C10 |
-| Tests | `test_pipeline_end_to_end_integration.py` | `Store` rows in the generated data, `store` in the expected history, cases for C3, C7, C8 | Without `Store` rows every test here that runs Bronze fails | C3, C7, C8, C9 |
+| Tests | `test_pipeline_end_to_end_integration.py` | `Store` rows in the generated data, `store` in the expected history, one new test with Fixture S for C2, C3, C4, C7, C8 | Without `Store` rows every test here that runs Bronze fails | C3, C7, C8, C9 |
 | Tests | `test_phase4a_w2_domain_ownership.py` | `Store` in the expected Sales tables | None | C9 |
 | Airflow | DAG and image | No change; the DAG calls the same commands | The code folder is mounted: update it only when no run is active. A `silver` retry of a Bronze load made before the update is refused (16 targets, 17 required): start again from `bronze` | C9 |
 | Power BI | `Dashboard/SalesPerformance.pbix` | No change on this branch; the owner refreshes after the real run | The Top 20 table shows account numbers until the Refresh | C11 |

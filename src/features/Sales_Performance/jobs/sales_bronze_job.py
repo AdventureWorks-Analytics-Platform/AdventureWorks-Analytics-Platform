@@ -61,6 +61,15 @@ SALES_TABLE_SPECS = (
         ("BusinessEntityID",),
         "BusinessEntityID",
     ),
+    TableSpec(
+        "Sales",
+        "Store",
+        "bronze",
+        "store",
+        "BusinessEntityID",
+        ("BusinessEntityID",),
+        "BusinessEntityID",
+    ),
 )
 
 

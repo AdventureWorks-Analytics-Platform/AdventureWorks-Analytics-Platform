@@ -28,6 +28,11 @@ snapshots:
     relation: source("bronze", "sales_person")
     config:
       unique_key: '"BusinessEntityID"'
+  - name: store
+    description: "{{ doc('history_table') }}"
+    relation: source("bronze", "store")
+    config:
+      unique_key: '"BusinessEntityID"'
   - name: product
     description: "{{ doc('history_table') }}"
     relation: source("bronze", "product")

@@ -39,7 +39,7 @@ Sales run from May 2011 to June 2014. Figures checked on 2026-12-23. The order c
 
 ## What the platform does
 
-<img src="docs/readme/blueprint.svg" width="480" alt="In: 16 SQL Server tables. Work: Python loads, dbt cleans, models and tests, Airflow runs it daily at 09:00. Out: a five-page Power BI report fed by 13 tested tables.">
+<img src="docs/readme/blueprint.svg" width="480" alt="In: 17 SQL Server tables. Work: Python loads, dbt cleans, models and tests, Airflow runs it daily at 09:00. Out: a five-page Power BI report fed by 13 tested tables.">
 
 | Part | Technology |
 |---|---|
@@ -54,13 +54,13 @@ Sales run from May 2011 to June 2014. Figures checked on 2026-12-23. The order c
 
 ## Architecture
 
-<img src="docs/readme/layers.svg" width="480" alt="From bottom to top: SQL Server source, Bronze raw copy with 16 tables, Silver cleaned with 13 tables, Gold ready for questions with 13 tables, Power BI report with 5 pages.">
+<img src="docs/readme/layers.svg" width="480" alt="From bottom to top: SQL Server source, Bronze raw copy with 17 tables, Silver cleaned with 13 tables, Gold ready for questions with 13 tables, Power BI report with 5 pages.">
 
 This is the Medallion pattern: each layer is built only from the one below it.
 
 | Layer | Built by | What it holds |
 |---|---|---|
-| Bronze | Python | 16 raw tables with load details, plus audit, checkpoint and rejected-row records |
+| Bronze | Python | 17 raw tables with load details, plus audit, checkpoint and rejected-row records |
 | Silver | dbt | 13 clean tables, and a 90-day history of changed Bronze rows |
 | Gold | dbt | 7 dimensions, 4 facts, `customer_rfm` (segments) and `customer_cohort` (retention) |
 
@@ -74,7 +74,7 @@ All tables, guards and services are described in the [pipeline reference](docs/g
 
 ## What happens every day
 
-<img src="docs/readme/daily-run.svg" width="480" alt="At 09:00 Airflow starts. Bronze copies 16 tables, Silver cleans and tests, Gold is built beside the live version. If all tests pass the new Gold goes live. If not, the old Gold stays, the failed layer is retried after 20 minutes, and a second failure sends an email.">
+<img src="docs/readme/daily-run.svg" width="480" alt="At 09:00 Airflow starts. Bronze copies 17 tables, Silver cleans and tests, Gold is built beside the live version. If all tests pass the new Gold goes live. If not, the old Gold stays, the failed layer is retried after 20 minutes, and a second failure sends an email.">
 
 Each layer is its own Airflow task, so a failure repeats only that layer. After Gold, two independent checks (`validate_silver`, `validate_sales_kpis`) run in parallel. The computer and Docker must be on at 09:00 (Asia/Ho_Chi_Minh).
 

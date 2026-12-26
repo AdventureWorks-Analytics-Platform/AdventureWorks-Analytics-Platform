@@ -15,6 +15,8 @@ sources:
         description: Sales territories.
       - name: sales_person
         description: Salespeople, with quota, bonus and commission.
+      - name: store
+        description: 'Stores that buy from the company: one row per store; used for the names of store customers.'
       - name: product
         description: Products the company makes or buys.
       - name: product_category
