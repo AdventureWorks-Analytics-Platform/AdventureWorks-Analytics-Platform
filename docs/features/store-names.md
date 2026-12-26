@@ -4,7 +4,7 @@
 - Status: Working
 - Owner-approved scope: 2026-12-26, load Sales.Store, show store names instead of account numbers, one full run on the real warehouse after Merge
 - Commits: none yet
-- Last updated: 2026-12-26, by Dev (Impact list)
+- Last updated: 2026-12-26, by QC (Test cases)
 
 ## 1. Spec (BA, before code)
 
@@ -87,17 +87,68 @@ Read from the code at `db4764a`. Nothing has been run on real data yet.
 
 ## 3. Test cases (QC, before code; Actual and Result after each run)
 
+Shared data and rules for the TCs:
+
+- **Fixture S** (generated rows, one test of its own so the counts in the other tests stay): the usual customers 1 to 8, plus customers 9 (`StoreID` 901), 10 (907) and 11 (902), account numbers `AW9` to `AW11`, no person, no orders. Stores: 901 `" Alpha Bikes "`, 902 `"Twin Shop"`, 903 `"twin shop "`, 904 `"   "`, 906 `"Solo"`, 907 no name (NULL). There is no row for 905. Customers 5 and 6 are store accounts that also have a contact person.
+- **Export B** ("before"): one read-only export from the real Gold, kept out of git. Per customer: `customer_id`, `account_number`, `customer_type`, `store_id`, `customer_name`, `customer_name_source`, revenue (`sum(net_sales)`). Totals: revenue, customers, orders, sales lines. Top 20 by revenue, then `customer_id`. Table and column names of `silver` and `gold`.
+- **Export S**: `SELECT BusinessEntityID, Name FROM Sales.Store` from the real SQL Server, read-only, kept out of git.
+- **Expected names**: computed from Export S and the account numbers in Export B by a script that applies the Rules of section 1 by itself, without the dbt code. It compares names with Python `casefold()`, so a database that lowers only plain letters is caught.
+- Real warehouse TCs run only after the owner's Merge. TC13, TC14 and TC23 are heavy: one at a time, free RAM and disk checked first, time limit set. The test container is stopped after TC18, the last TC there.
+
 | TC | Criterion | Where | Precondition | Steps | Expected | Actual | Result |
 |---|---|---|---|---|---|---|---|
-| TC01 | C1 | cloud / test database / real warehouse | <data or state needed> | 1. <step><br>2. <step> | <exact value> | | Not run |
+| TC01 | C7 | cloud | Fixture S | 1. Full run<br>2. Read `customer_name`, `customer_name_source` of customers 4, 5, 10 in `silver.customer_clean` and `gold.dim_customer` | Run `SUCCESS`. 4: `AW4`, 5: `AW5` (not the contact person `F5 L5`), 10: `AW10`; all `ACCOUNT`. Two blank names are not a shared name | | Not run |
+| TC02 | C8 | cloud | Fixture S, after TC01 | Read customers 1, 6 and 9 | 1 and 9 (same store): both `Alpha Bikes`, no brackets, no outer spaces. 6: `Solo` (not `F6 L6`). All `STORE` | | Not run |
+| TC03 | C3 | cloud | Fixture S, after TC01 | 1. Read customers 2, 3 and 11<br>2. `dbt build --selector silver`<br>3. `dbt ls --selector silver --resource-type test` | 2: `Twin Shop (AW2)`, 3: `twin shop (AW3)`, 11: `Twin Shop (AW11)`; all `STORE`. `store_names_are_unique` is in the build output as passed, not skipped. 69 tests listed | | Not run |
+| TC04 | C3 | cloud | Fixture S, after TC03 | 1. In `silver.customer_clean` only, set the name of customer 6 to `ALPHA BIKES`<br>2. `dbt test --select store_names_are_unique`<br>3. Rebuild Silver, run the test again | Step 2 fails (exit code 1) and names this test. Step 3 passes | | Not run |
+| TC05 | C2 | cloud | Fixture S, after TC04 | 1. Add an older copy of the `bronze.store` row 906, named `Alpha Bikes`, `_load_date` 2000-01-01<br>2. Rebuild Silver | Build passes. 11 customers, one row each. 6 is still `Solo`; 1 and 9 still have no brackets: an old name does not count as shared | | Not run |
+| TC06 | C4 | cloud | Fixture S, after TC01 | Read customers 7 and 8 | `F7 L7` and `F8 L8`, `INDIVIDUAL`, `PERSON` | | Not run |
+| TC07 | C9 | cloud | Empty database, Fixture S | 1. Full run, count Bronze targets, `bronze.store`, `history.store`<br>2. Same run again<br>3. Rename store 906 to `Solo Two`, run again | 1: 17 targets `SUCCESS`; 6 rows in `bronze.store` and in `history.store`. 2: `history.store` still 6, 0 closed. 3: 7 rows, 1 closed; customer 6 is `Solo Two` | | Not run |
+| TC08 | C9 | cloud | A successful run exists | 1. Run with the `Sales.Store` read raising an error<br>2. `BronzeSnapshotGate` with no `bronze.store` result, then with status `FAILED`<br>3. `silver` retry of a snapshot that has only the 16 old targets | 1: run `FAILED` before Silver; `silver.customer_clean` and `gold` keep the snapshot of the good run. 2: both `FAILED`, message names `bronze.store`. 3: refused with `target set does not match required targets`; a new run from `bronze` passes | | Not run |
+| TC09 | Impact | cloud | Branch code | 1. The unit, quality, dbt-parse and PostgreSQL integration commands of `ci.yml`<br>2. `git diff --stat origin/main` and a read of the diff | 1: all pass, 0 failed. Expected values in the existing tests change only by the added `store`. 2: no change under `Dashboard/` and in `dim_customer.sql`; no export, password, PC name or private link | | Not run |
+| TC10 | C10 | cloud | Docs changed | 1. Run the search under this table<br>2. Read the hits of `grep -rnw 16` in `README.md`, `docs/readme`, `docs/guide`<br>3. Read `docs/guide` on lookup tables and Silver tests | 1: 0 hits (38 before the change). 2: no hit is a table, target or snapshot count. 3: 4 lookup tables, `store` in the Sales job, 69 Silver data tests | | Not run |
+| TC11 | C10 | cloud | Docs changed | Open `blueprint.svg`, `layers.svg`, `daily-run.svg`, `preview.png` and the architecture page | Each shows 17 and no cut or overlapping text; `store` is in the page's Bronze list; picture, description and `README` alt text give the same number; `PostgreSQL 16` is unchanged | | Not run |
+| TC12 | C10 | cloud | dbt files changed | Build the catalogue with the commands of `pages.yml`, read `manifest.json` | 17 of 17 sources, 17 of 17 snapshots and 26 of 26 models have a description. `customer_name_source` explains PERSON, STORE and ACCOUNT in Silver and Gold | | Not run |
+| TC13 | C9 | test database | Export B and S made; empty test database; branch in a separate worktree | One full run from the real SQL Server | `SUCCESS`, 17 Bronze tables. Rows in `bronze.store` = `history.store` = Export S (701 expected) | | Not run |
+| TC14 | C9 | test database | After TC13, no source change | Second full run | `SUCCESS`. `history.store`: 0 rows added, 0 closed | | Not run |
+| TC15 | C1 | test database | After TC14 | Count store accounts by `customer_name_source` | `STORE` 1,336 of 1,336. If Export S has blank names: 1,336 minus their accounts, the rest `ACCOUNT`, and the number goes to the owner | | Not run |
+| TC16 | C2 | test database | After TC14 | Compare all store accounts with Expected names, by `customer_id` | 0 differences, brackets included | | Not run |
+| TC17 | C3 | test database | After TC14 | 1. Result of `store_names_are_unique` in the run<br>2. Count pairs of different `store_id` with the same name, by `casefold()`<br>3. List names with an account number in brackets | 1: passed. 2: 0. 3: as in Expected names; from the sample: 2 names, 4 stores (762, 1372, 1376, 1408) | | Not run |
+| TC18 | C3 | test database | After TC22, last | Steps of TC04 with two real stores | Step 2 fails, step 3 passes | | Not run |
+| TC19 | C4 | test database | After TC14 | Compare name and name source of all individuals with Export B, by `customer_id` | 18,484 of 18,484 the same | | Not run |
+| TC20 | C5 | test database | After TC14 | Total revenue, customers in `dim_customer`, distinct orders in `fact_sales` | 109,846,381.42; 19,820; 31,465; equal to Export B | | Not run |
+| TC21 | C6 | test database | After TC14 | Top 20 by revenue, then `customer_id`, against Export B | Same 20 `customer_id`, order and amounts to the cent. From the sample: 1 Brakes and Gears (AW00029818, 877,107), 2 Excellent Riding Supplies (AW00029715, 853,849) | | Not run |
+| TC22 | Impact | test database | After TC14 | Compare sales lines, tables, columns, and each customer's account number, type and `store_id` with Export B | 121,317 lines; 13 Silver and 13 Gold tables; same column names; 19,820 of 19,820 customers the same | | Not run |
+| TC23 | C9 | real warehouse | Merge said; Export B still matches Gold; no run active | One full run, then the counts of TC13 | As TC13. New Gold version in use, the one before it kept. Writer lease released | | Not run |
+| TC24 | C1 | real warehouse | After TC23 | As TC15 | As TC15 | | Not run |
+| TC25 | C2 | real warehouse | After TC23 | As TC16 | As TC16 | | Not run |
+| TC26 | C3 | real warehouse | After TC23 | As TC17, read only | As TC17 | | Not run |
+| TC27 | C4 | real warehouse | After TC23 | As TC19 | As TC19 | | Not run |
+| TC28 | C5 | real warehouse | After TC23 | As TC20 | As TC20 | | Not run |
+| TC29 | C6 | real warehouse | After TC23 | As TC21 | As TC21 | | Not run |
+| TC30 | Impact | real warehouse | After TC23 | As TC22 | As TC22 | | Not run |
+| TC31 | C11 | Power BI | After TC29; the approved Top 20 version of the report is on `main`; owner has refreshed | Compare the Top 20 Customers table with Export B and Expected names | 20 rows with names, no plain account number (unless TC24 found blank names); same order and amounts | | Not run |
+| TC32 | C11 | cloud | Owner's new PDF export | Open the Sales Performance picture in `README.md` | Shows the same 20 names as TC31, readable | | Not run |
 
-- Every criterion in section 1 has at least one TC. Every "Must not change" line in section 2 has one too; write `Impact` as its criterion.
-- Result is Pass, Fail or Not run. Give the reason for Not run under the table.
-- Dev does not change Expected. If the spec changes, BA changes the criterion first, then QC changes the TC.
+Not run: TC01 to TC12 wait for the code, TC13 to TC22 for the run on the PC, TC23 to TC32 for Merge.
+
+Search for TC10, run from the repo root:
+
+```bash
+grep -rnoiE '\b(16|sixteen)( [A-Za-z]+){0,2} (tables?|targets?|snapshots?|sources?|results|pass)\b|\ball (16|sixteen)\b' README.md docs/readme docs/guide docs/architecture/index.html
+```
+
+Points on the spec, none blocks the code:
+
+- "Before" export: the Spec's list has no account number, sales line count or table and column names, so the "Must not change" line could not be checked. Export B adds them. BA to update "Limits on running".
+- C2 ignores the brackets, so it alone would accept brackets on the wrong store. TC16 checks the full name.
+- C6 does not say how equal amounts are ordered. The TCs use revenue, then `customer_id`.
+- C9, "Silver does not start", is proven with test data only (TC08): it needs a failed load, which must not be caused on the real warehouse.
+- C9 on the real warehouse: if the 09:00 Airflow run comes before TC23, it is the first run with the new code. Do TC23 outside that time, or take that run as TC23.
 
 | Bug | Failed TC | What is wrong | Fixed in | Retest |
 |---|---|---|---|---|
-| BUG01 | TC01 | | <commit> | Pass / Fail |
+| none yet | | | | |
 
 ## 4. Release note (Dev and QC, after the TCs have run, before Merge)
 
