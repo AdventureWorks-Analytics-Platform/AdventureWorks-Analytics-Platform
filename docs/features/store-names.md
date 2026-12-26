@@ -3,7 +3,7 @@
 - Release: not assigned
 - Status: Working
 - Owner-approved scope: 2026-12-26, load Sales.Store, show store names instead of account numbers, one full run on the real warehouse after Merge
-- Commits: ce33e7a (code), 379bbf8 (BUG01); branch `feat/store-names`, not merged yet
+- Commits: ce33e7a (code), 379bbf8 (BUG01); merged to `main` as 76d145d
 - Last updated: 2026-12-26, by QC (results of the run on the PC)
 
 ## 1. Spec (BA, before code)
@@ -158,7 +158,7 @@ Points on the spec, none blocks the code (all settled in section 1 by BA, 2026-1
 
 ## 4. Release note (Dev and QC, after the TCs have run, before Merge)
 
-- Released: <after Merge: date, Gold version, commit>
+- Released: 2026-12-26, Gold v031, commit 76d145d. One Airflow run on the real warehouse: every task at the first try, 113 s, lowest free RAM 289 MB
 - Changed:
   - `Sales.Store` is loaded into `bronze.store`, with its row history in `history.store`: 17 source tables.
   - Store customers show the store name in `silver.customer_clean` and `gold.dim_customer`; the account number is added in brackets only when stores share a name.
@@ -167,5 +167,5 @@ Points on the spec, none blocks the code (all settled in section 1 by BA, 2026-1
 - Differs from the spec: none
 - Test result: 22 Pass, 0 Fail, 10 Not run (TC23 to TC32, after Merge). BUG01, a sentence in the architecture page, is fixed and checked
 - Affected: the Top 20 Customers table shows store names after a Refresh. The daily run also stops if `Sales.Store` cannot be loaded.
-- Known limits: not yet run on the real warehouse. A dbt test that also reads a Bronze source is skipped by the `silver` selector. 4 stores (8 accounts) show the account number in brackets.
-- Next: after Merge, the real run (TC23 to TC30), the Refresh, then a new Sales Performance picture for the README.
+- Known limits: a dbt test that also reads a Bronze source is skipped by the `silver` selector. 4 stores (8 accounts) show the account number in brackets.
+- Next: the Refresh of the Power BI file, then a new Sales Performance picture for the README.
