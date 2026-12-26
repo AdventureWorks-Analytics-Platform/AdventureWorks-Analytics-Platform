@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 700" role="img" aria-labelledby="t d" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif">
+<title id="t">What the platform takes in, does and gives back</title>
+<desc id="d">In: 16 SQL Server tables. Work: Python loads, dbt cleans, models and tests, Airflow runs it daily at 09:00. Out: a five-page Power BI report fed by 13 tested tables.</desc>
+<rect x="0" y="0" width="720" height="700" rx="14" fill="#1d45b8" />
+<path d="M24 0V700M48 0V700M72 0V700M96 0V700M120 0V700M144 0V700M168 0V700M192 0V700M216 0V700M240 0V700M264 0V700M288 0V700M312 0V700M336 0V700M360 0V700M384 0V700M408 0V700M432 0V700M456 0V700M480 0V700M504 0V700M528 0V700M552 0V700M576 0V700M600 0V700M624 0V700M648 0V700M672 0V700M696 0V700M0 24H720M0 48H720M0 72H720M0 96H720M0 120H720M0 144H720M0 168H720M0 192H720M0 216H720M0 240H720M0 264H720M0 288H720M0 312H720M0 336H720M0 360H720M0 384H720M0 408H720M0 432H720M0 456H720M0 480H720M0 504H720M0 528H720M0 552H720M0 576H720M0 600H720M0 624H720M0 648H720M0 672H720M0 696H720" stroke="#ffffff" stroke-opacity=".12" fill="none"/>
+<rect x="60" y="32" width="600" height="172" rx="0" fill="#1d45b8" stroke="#ffffff" stroke-width="3" />
+<text x="88" y="72" font-size="22" fill="#ffd52e" font-weight="700" text-anchor="start">IN</text>
+<text x="88" y="112" font-size="32" fill="#ffffff" font-weight="700" text-anchor="start">16 source tables</text>
+<text x="88" y="148" font-size="23" fill="#ffffff" font-weight="400" text-anchor="start">SQL Server, read only: sales, customers,</text>
+<text x="88" y="180" font-size="23" fill="#ffffff" font-weight="400" text-anchor="start">production and inventory, purchasing</text>
+<path d="M360 208V244M352 235L360 244L368 235" fill="none" stroke="#ffd52e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="60" y="250" width="600" height="204" rx="0" fill="#1d45b8" stroke="#ffffff" stroke-width="3" />
+<rect x="68" y="258" width="584" height="188" rx="0" fill="#1d45b8" stroke="#ffffff" stroke-width="1.5" />
+<text x="88" y="290" font-size="22" fill="#ffd52e" font-weight="700" text-anchor="start">WORK</text>
+<text x="88" y="330" font-size="32" fill="#ffffff" font-weight="700" text-anchor="start">Load, clean, model, test</text>
+<text x="88" y="366" font-size="23" fill="#ffffff" font-weight="400" text-anchor="start">Python copies the data into PostgreSQL</text>
+<text x="88" y="398" font-size="23" fill="#ffffff" font-weight="400" text-anchor="start">dbt cleans it, builds the tables and tests them</text>
+<text x="88" y="430" font-size="23" fill="#ffffff" font-weight="400" text-anchor="start">Airflow runs it every day at 09:00</text>
+<path d="M360 458V494M352 485L360 494L368 485" fill="none" stroke="#ffd52e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="60" y="500" width="600" height="172" rx="0" fill="#1d45b8" stroke="#ffffff" stroke-width="3" />
+<text x="88" y="540" font-size="22" fill="#ffd52e" font-weight="700" text-anchor="start">OUT</text>
+<text x="88" y="580" font-size="32" fill="#ffffff" font-weight="700" text-anchor="start">A 5-page Power BI report</text>
+<text x="88" y="616" font-size="23" fill="#ffffff" font-weight="400" text-anchor="start">Fed by 13 tested tables, with one previous</text>
+<text x="88" y="648" font-size="23" fill="#ffffff" font-weight="400" text-anchor="start">version kept to go back to</text>
+</svg>
