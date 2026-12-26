@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 796" role="img" aria-labelledby="t d" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif">
+<title id="t">How the project grew</title>
+<desc id="d">30 Aug: Project start. Source tables profiled, star schema designed. 2 Sep: First sales report. One Power BI page, KPIs checked. 8 Sep: Safe loading. Audit, quarantine, retries, checkpoints. 21 Dec: dbt takes over. Silver and Gold tested, then swapped in. 22 Dec: Runs by itself. Airflow daily; customer segments, stock, production. 23 Dec: More answers, faster. Category, channel, purchasing, retention; 578 s to 241 s. 24 Dec: Data catalogue. Every table and column described online.</desc>
+<rect x="0" y="0" width="720" height="796" rx="14" fill="#ffffff" />
+<path d="M52 48V720" fill="none" stroke="#17181c" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
+<circle cx="52" cy="48" r="13" fill="#ffd52e" stroke="#17181c" stroke-width="4"/>
+<text x="90" y="56" font-size="22" fill="#585b66" font-weight="700" text-anchor="start">30 Aug</text>
+<text x="230" y="57" font-size="28" fill="#17181c" font-weight="700" text-anchor="start">Project start</text>
+<text x="90" y="94" font-size="22" fill="#17181c" font-weight="400" text-anchor="start">Source tables profiled, star schema designed</text>
+<circle cx="52" cy="160" r="13" fill="#ffd52e" stroke="#17181c" stroke-width="4"/>
+<text x="90" y="168" font-size="22" fill="#585b66" font-weight="700" text-anchor="start">2 Sep</text>
+<text x="230" y="169" font-size="28" fill="#17181c" font-weight="700" text-anchor="start">First sales report</text>
+<text x="90" y="206" font-size="22" fill="#17181c" font-weight="400" text-anchor="start">One Power BI page, KPIs checked</text>
+<circle cx="52" cy="272" r="13" fill="#ffd52e" stroke="#17181c" stroke-width="4"/>
+<text x="90" y="280" font-size="22" fill="#585b66" font-weight="700" text-anchor="start">8 Sep</text>
+<text x="230" y="281" font-size="28" fill="#17181c" font-weight="700" text-anchor="start">Safe loading</text>
+<text x="90" y="318" font-size="22" fill="#17181c" font-weight="400" text-anchor="start">Audit, quarantine, retries, checkpoints</text>
+<circle cx="52" cy="384" r="13" fill="#1b57d6" stroke="#17181c" stroke-width="4"/>
+<text x="90" y="392" font-size="22" fill="#585b66" font-weight="700" text-anchor="start">21 Dec</text>
+<text x="230" y="393" font-size="28" fill="#17181c" font-weight="700" text-anchor="start">dbt takes over</text>
+<text x="90" y="430" font-size="22" fill="#17181c" font-weight="400" text-anchor="start">Silver and Gold tested, then swapped in</text>
+<circle cx="52" cy="496" r="13" fill="#1b57d6" stroke="#17181c" stroke-width="4"/>
+<text x="90" y="504" font-size="22" fill="#585b66" font-weight="700" text-anchor="start">22 Dec</text>
+<text x="230" y="505" font-size="28" fill="#17181c" font-weight="700" text-anchor="start">Runs by itself</text>
+<text x="90" y="542" font-size="22" fill="#17181c" font-weight="400" text-anchor="start">Airflow daily; customer segments, stock, production</text>
+<circle cx="52" cy="608" r="13" fill="#1b57d6" stroke="#17181c" stroke-width="4"/>
+<text x="90" y="616" font-size="22" fill="#585b66" font-weight="700" text-anchor="start">23 Dec</text>
+<text x="230" y="617" font-size="28" fill="#17181c" font-weight="700" text-anchor="start">More answers, faster</text>
+<text x="90" y="654" font-size="22" fill="#17181c" font-weight="400" text-anchor="start">Category, channel, purchasing, retention; 578 s to 241 s</text>
+<circle cx="52" cy="720" r="13" fill="#1b57d6" stroke="#17181c" stroke-width="4"/>
+<text x="90" y="728" font-size="22" fill="#585b66" font-weight="700" text-anchor="start">24 Dec</text>
+<text x="230" y="729" font-size="28" fill="#17181c" font-weight="700" text-anchor="start">Data catalogue</text>
+<text x="90" y="766" font-size="22" fill="#17181c" font-weight="400" text-anchor="start">Every table and column described online</text>
+</svg>
