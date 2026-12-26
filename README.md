@@ -8,7 +8,7 @@ A data platform that collects sales, customer, production and purchasing data fr
 
 <img src="docs/readme/results.svg" width="480" alt="Revenue $109.85M from 31,465 orders. Bikes are 86% of revenue, resellers 73%. In the 3rd month after the first order 79.4% of stores and 2.4% of individuals buy again. $63.8M bought from 86 vendors, about 3 in 100 received units rejected.">
 
-Sales run from May 2011 to June 2014. Figures checked on 2026-12-23. The source has no received date, so on-time delivery by vendor cannot be measured.
+Sales run from May 2011 to June 2014. Figures checked on 2026-12-23. The order card in the report shows one more (31.466K) because of a hand-typed row in its model. The source has no received date, so on-time delivery by vendor cannot be measured.
 
 ### The report
 
@@ -22,12 +22,12 @@ Sales run from May 2011 to June 2014. Figures checked on 2026-12-23. The source 
 | Category & Channel | Revenue by category (drill down to subcategory), by channel, and the two crossed |
 | Purchasing | Purchase cost by month, top 10 vendors by cost and by rejection rate, share of the top 5 vendors |
 
+![Sales Performance page](Dashboard/SalesPerformanceDashboard.png)
+
 <details>
-<summary>Picture of the first page (September 2026 version)</summary>
+<summary>Picture of the Purchasing page</summary>
 
-Since then the top 10 products are ranked by revenue and the other four pages were added.
-
-![Sales Performance page, September 2026](Dashboard/SalesPerformanceDashboard.png)
+![Purchasing page](Dashboard/PurchasingDashboard.png)
 
 </details>
 
